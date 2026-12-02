@@ -12,6 +12,7 @@ import {
   toast
 } from './ui.js';
 import {
+  MATURITY_LEVELS,
   getSettings,
   getTitle,
   subscribe
@@ -121,8 +122,9 @@ function renderMaturityBtn() {
   matScope = createScope();
   maturitySlot.innerHTML = '';
   const rating = getSettings().maturity_rating;
+  const level = MATURITY_LEVELS.find((l) => l.value === rating);
   matScope.button(maturitySlot, {
-    label: rating === 'all' ? 'All' : `${rating}+`,
+    label: level?.short || 'All',
     icon: ICONS.shield,
     variant: 'text',
     size: 'xs',

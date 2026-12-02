@@ -7,11 +7,13 @@ const KEYS = {
   history: 'b-anime_watch_history'
 };
 
+// `value` is the highest rating level a visitor allows. Adult (18+) titles
+// are excluded from the catalogue entirely, so the list stops at TV-MA/R.
 export const MATURITY_LEVELS = [
-  { value: 'all', label: 'All Ratings' },
-  { value: '18', label: '18+' },
-  { value: '17', label: '17+' },
-  { value: '13', label: '13+' }
+  { value: 'all', label: 'All Ratings', short: 'All' },
+  { value: '17', label: 'TV-MA / R', short: 'TV-MA' },
+  { value: '13', label: 'TV-14 / PG-13', short: 'TV-14' },
+  { value: '7', label: 'TV-Y7 / PG', short: 'TV-Y7' }
 ];
 
 const DEFAULT_SETTINGS = {
@@ -133,19 +135,44 @@ export function getAltTitle(anime) {
 }
 
 // ───────── Maturity Ratings ─────────
-// Kitsu ageRating: G | PG | R | R18 · ageRatingGuide: e.g. "13+", "17+", "18+"
+// Levels: 0 = TV-Y/G · 7 = TV-Y7/PG · 13 = TV-14/PG-13 · 17 = TV-MA/R · 18 = TV-MA/NC-17
+// `rating_level`/`rating_tv` come from Jikan (accurate TV/MPAA ratings);
+// Kitsu ageRating/ageRatingGuide is the fallback when Jikan data is absent.
 export function getMaturityLevel(anime) {
+  if (anime && typeof anime.rating_level === 'number') return anime.rating_level;
   const guide = String(anime?.age_rating_guide || '');
   const rating = String(anime?.age_rating || '').toUpperCase();
-  if (/18/.test(guide) || rating === 'R18' || rating === 'RX') return 18;
-  if (/17/.test(guide) || rating === 'R') return 17;
-  if (/13/.test(guide) || rating === 'PG') return 13;
+  // Kitsu's numeric guide ("13+"/"17+") is the most specific signal
+  const numeric = guide.match(/(\d+)\s*\+/);
+  if (numeric) {
+    const n = Number(numeric[1]);
+    if (n >= 18) return 18;
+    if (n >= 17) return 17;
+    if (n >= 13) return 13;
+    if (n >= 7) return 7;
+    return 0;
+  }
+  // Full MAL guide strings next ("R - 17+ (violence & profanity)" …)
+  if (/^rx/i.test(guide)) return 18;
+  if (/^r\b|^r\s*-|\br\+/.test(guide) || /17/.test(guide)) return 17;
+  if (/^pg-13/i.test(guide) || /13/.test(guide)) return 13;
+  if (/^pg\b|^pg\s*-\s*children/i.test(guide) || /7/.test(guide)) return 7;
+  // Kitsu ageRating codes: G = all ages, PG = parental guidance, R = 17+, R18 = adult
+  if (rating === 'R18' || rating === 'RX' || rating === 'X') return 18;
+  if (rating === 'R') return 17;
+  if (rating === 'PG') return 7;
   return 0;
 }
 
+const TV_LABELS = { 7: 'TV-Y7', 13: 'TV-14', 17: 'TV-MA', 18: 'TV-MA' };
+const MOVIE_LABELS = { 7: 'PG', 13: 'PG-13', 17: 'R', 18: 'NC-17' };
+
 export function maturityLabel(anime) {
   const level = getMaturityLevel(anime);
-  return level > 0 ? `${level}+` : '';
+  if (level <= 0) return '';
+  if (anime?.rating_tv) return anime.rating_tv;
+  const isMovie = String(anime?.format || '').toUpperCase() === 'MOVIE';
+  return (isMovie ? MOVIE_LABELS : TV_LABELS)[level] || '';
 }
 
 export function isAllowedByMaturity(anime) {

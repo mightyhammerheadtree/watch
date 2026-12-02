@@ -220,7 +220,7 @@ export function mountPlayer(container, {
   root.tabIndex = 0;
 
   root.innerHTML = `
-    <video class="b-video-el" playsinline crossorigin="anonymous" ${poster ? `poster="${escapeHtml(poster)}"` : ''}></video>
+    <video class="b-video-el" playsinline crossorigin="anonymous" preload="metadata" ${poster ? `poster="${escapeHtml(poster)}"` : ''}></video>
     <div class="b-video-spinner" id="b-vid-spinner"></div>
 
     <div class="b-skip-float" id="b-skip-float" hidden></div>
@@ -560,7 +560,15 @@ export function mountPlayer(container, {
           if (Hls.isSupported()) {
             hls = new Hls({
               enableWorker: true,
-              maxBufferLength: 30
+              // Faster first frame: start on a size-appropriate rendition and
+              // keep a small forward buffer instead of pre-fetching 30s.
+              capLevelToPlayerSize: true,
+              startLevel: -1,
+              maxBufferLength: 18,
+              maxMaxBufferLength: 40,
+              backBufferLength: 20,
+              maxBufferSize: 40 * 1000 * 1000,
+              abrEwmaDefaultEstimate: 800000
             });
             hls.loadSource(stream.url);
             hls.attachMedia(video);

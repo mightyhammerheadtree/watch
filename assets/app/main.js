@@ -1,5 +1,5 @@
 /**
- * yayaya — Application Bootstrap, Adaptive M3 Shell (NavCMLX), Instant Search & Route Dispatcher
+ * b-anime — Application Bootstrap, Adaptive M3 Shell (NavCMLX), Instant Search & Route Dispatcher
  */
 import { ICONS, svgIcon } from './icons.js';
 import {
@@ -8,17 +8,13 @@ import {
   createScope,
   escapeHtml,
   initSnackbar,
-  openAniListDialog,
+  openMaturityDialog,
   toast
 } from './ui.js';
 import {
-  applyAppearance,
-  checkAniListHashCallback,
-  getEffectiveTheme,
+  getSettings,
   getTitle,
-  getUser,
-  subscribe,
-  updateSettings
+  subscribe
 } from './state.js';
 import { getRandomAnime, searchAnime } from './engine.js';
 import { href, initRouter, navigate, onRouteChange } from './router.js';
@@ -31,22 +27,29 @@ import {
   renderNotificationsPage,
   renderSchedulePage,
   renderSettingsPage,
-  renderWatchPage,
-  renderWatchlistPage
+  renderWatchPage
 } from './pages.js';
 
-const { NavCMLX, NavCMLXItem, Switch } = M3;
+const { NavCMLX, NavCMLXItem } = M3;
 
-// 1. Apply saved M3 Lavender theme & density immediately
-applyAppearance();
 initSnackbar();
 
-const shellNavHost = document.getElementById('yayaya-nav');
-const viewHost = document.getElementById('yayaya-view');
+// Sync the Wisp fallback toggle with the WispNet runtime config
+function syncWispSetting() {
+  try {
+    if (window.WispNet?.config) {
+      window.WispNet.config.enabled = getSettings().wisp_enabled !== false;
+    }
+  } catch {}
+}
+syncWispSetting();
+subscribe('settings', syncWispSetting);
+
+const shellNavHost = document.getElementById('b-anime-nav');
+const viewHost = document.getElementById('b-anime-view');
 const randomSlot = document.getElementById('top-random-slot');
 const notifSlot = document.getElementById('top-notif-slot');
-const accountSlot = document.getElementById('top-account-slot');
-const themeSwitchLabel = document.getElementById('top-theme-switch');
+const maturitySlot = document.getElementById('top-maturity-slot');
 const searchInput = document.getElementById('top-search-input');
 const searchDropdown = document.getElementById('top-search-dropdown');
 const searchClearBtn = document.getElementById('top-search-clear');
@@ -56,7 +59,6 @@ const NAV_ITEMS = [
   { id: 'home', text: 'Home', path: '/', icon: ICONS.home },
   { id: 'browse', text: 'Browse', path: '/browse', icon: ICONS.explore },
   { id: 'schedule', text: 'Schedule', path: '/schedule', icon: ICONS.calendar },
-  { id: 'watchlist', text: 'Library', path: '/watchlist', icon: ICONS.bookmark },
   { id: 'history', text: 'History', path: '/history', icon: ICONS.history },
   { id: 'settings', text: 'Settings', path: '/settings', icon: ICONS.settings }
 ];
@@ -89,7 +91,7 @@ function mountAdaptiveNav(activeRouteName) {
   });
 }
 
-// ───────── Top App Bar Controls (Random, Account, Sun/Moon M3 Switch) ─────────
+// ───────── Top App Bar Controls (Random, Notifications, Maturity Rating) ─────────
 const topScope = createScope();
 
 topScope.button(randomSlot, {
@@ -113,43 +115,23 @@ topScope.button(notifSlot, {
   href: href('/notification')
 });
 
-let accScope = null;
-function renderAccountBtn() {
-  accScope?.destroy();
-  accScope = createScope();
-  accountSlot.innerHTML = '';
-  const user = getUser();
-  accScope.button(accountSlot, {
-    label: user ? user.display_name : '',
-    icon: ICONS.person,
-    variant: user ? 'tonal' : 'text',
+let matScope = null;
+function renderMaturityBtn() {
+  matScope?.destroy();
+  matScope = createScope();
+  maturitySlot.innerHTML = '';
+  const rating = getSettings().maturity_rating;
+  matScope.button(maturitySlot, {
+    label: rating === 'all' ? 'All' : `${rating}+`,
+    icon: ICONS.shield,
+    variant: 'text',
     size: 'xs',
-    title: user ? `Connected as ${user.display_name}` : 'Connect or Import AniList',
-    onclick: () => openAniListDialog(renderAccountBtn)
+    title: 'Maturity rating filter',
+    onclick: () => openMaturityDialog(renderMaturityBtn)
   });
 }
-renderAccountBtn();
-subscribe('auth', renderAccountBtn);
-
-let switchScope = null;
-function renderThemeSwitch() {
-  switchScope?.destroy();
-  switchScope = createScope();
-  themeSwitchLabel.innerHTML = '';
-  const isDark = getEffectiveTheme() === 'dark';
-  switchScope.mount(Switch, themeSwitchLabel, {
-    checked: isDark,
-    icons: 'both',
-    uncheckedIcon: ICONS.lightMode,
-    checkedIcon: ICONS.darkMode,
-    'aria-label': 'Toggle dark lavender theme',
-    onchange: (e) => {
-      updateSettings({ theme: e.target.checked ? 'dark' : 'light' });
-    }
-  });
-}
-renderThemeSwitch();
-subscribe('settings', renderThemeSwitch);
+renderMaturityBtn();
+subscribe('settings', renderMaturityBtn);
 
 // ───────── Instant Header Search with Live Poster Popover & `/` Shortcut ─────────
 let searchTimer = null;
@@ -181,21 +163,21 @@ if (searchInput) {
       const items = (res.results || []).slice(0, 6);
       if (!items.length) {
         searchDropdown.hidden = false;
-        searchDropdown.innerHTML = `<div class="y-qsearch-empty">No quick matches for "${escapeHtml(val)}"</div>`;
+        searchDropdown.innerHTML = `<div class="b-qsearch-empty">No quick matches for "${escapeHtml(val)}"</div>`;
         return;
       }
       searchDropdown.hidden = false;
       searchDropdown.innerHTML = `
         ${items.map((a) => `
-          <a class="y-qsearch-item" href="${escapeHtml(href(`/anime/${a.id}`))}">
+          <a class="b-qsearch-item" href="${escapeHtml(href(`/anime/${a.id}`))}">
             <img src="${escapeHtml(a.poster || '')}" alt="" loading="lazy" />
-            <div class="y-qsearch-meta">
+            <div class="b-qsearch-meta">
               <strong>${escapeHtml(getTitle(a))}</strong>
               <span>${escapeHtml([a.format || 'TV', a.year, a.average_score ? `★ ${(a.average_score / 10).toFixed(1)}` : ''].filter(Boolean).join(' · '))}</span>
             </div>
           </a>
         `).join('')}
-        <a class="y-qsearch-all" href="${escapeHtml(href(`/browse?q=${encodeURIComponent(val)}`))}">
+        <a class="b-qsearch-all" href="${escapeHtml(href(`/browse?q=${encodeURIComponent(val)}`))}">
           See all results for "${escapeHtml(val)}" ${svgIcon(ICONS.chevronRight, 16)}
         </a>
       `;
@@ -253,25 +235,19 @@ onRouteChange(async (route) => {
     else if (route.name === 'schedule') await renderSchedulePage(viewHost, pageScope);
     else if (route.name === 'anime') await renderAnimePage(viewHost, pageScope, route);
     else if (route.name === 'watch') await renderWatchPage(viewHost, pageScope, route);
-    else if (route.name === 'watchlist') await renderWatchlistPage(viewHost, pageScope);
     else if (route.name === 'history') await renderHistoryPage(viewHost, pageScope);
     else if (route.name === 'notifications') await renderNotificationsPage(viewHost, pageScope);
     else if (route.name === 'settings') await renderSettingsPage(viewHost, pageScope);
     else renderNotFoundPage(viewHost, pageScope);
   } catch (err) {
-    console.error('[yayaya] route render error:', err);
+    console.error('[b-anime] route render error:', err);
   }
-});
-
-// Handle AniList OAuth hash callback if returning from AniList login
-checkAniListHashCallback().then((u) => {
-  if (u) toast(`Connected AniList as ${u.display_name}!`);
 });
 
 // Start router & remove initial boot screen
 initRouter();
-const bootEl = document.getElementById('yayaya-boot');
+const bootEl = document.getElementById('b-anime-boot');
 if (bootEl) {
   bootEl.classList.add('is-done');
-  setTimeout(() => bootEl.remove(), 350);
+  setTimeout(() => bootEl.remove(), 250);
 }

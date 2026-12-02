@@ -1,6 +1,6 @@
 /**
- * yayaya — All Application Views (Home, Browse, Schedule, Anime Details, Watch Room, Library, History, Settings)
- * Built natively with m3svelte.js components & Material 3 Expressive Lavender tokens.
+ * b-anime — All Application Views (Home, Browse, Schedule, Anime Details, Watch Room, History, Settings)
+ * Built natively with m3svelte.js components & Material 3 dark tokens.
  */
 import { ICONS, svgIcon } from './icons.js';
 import {
@@ -10,9 +10,7 @@ import {
   createScope,
   escapeHtml,
   formatDuration,
-  openAniListDialog,
   openM3Dialog,
-  openWatchlistDialog,
   timeAgo,
   toast
 } from './ui.js';
@@ -39,22 +37,21 @@ import {
   toggleReaction
 } from './engine.js';
 import {
-  WATCH_STATUSES,
+  MATURITY_LEVELS,
   clearHistory,
+  filterByMaturity,
   getAltTitle,
   getEpisodeProgress,
   getHistory,
   getHistoryEntry,
   getSettings,
   getTitle,
-  getUser,
-  getWatchlist,
-  getWatchlistEntry,
+  isAllowedByMaturity,
+  maturityLabel,
   removeHistoryItem,
   resetSettings,
   subscribe,
-  updateSettings,
-  upsertWatchlist
+  updateSettings
 } from './state.js';
 import { href, navigate } from './router.js';
 import { mountPlayer, renderCommentBodyHtml } from './player.js';
@@ -62,7 +59,7 @@ import { mountPlayer, renderCommentBodyHtml } from './player.js';
 const { ConnectedButtons } = M3;
 
 function setDocTitle(sub) {
-  document.title = sub ? `${sub} · yayaya` : 'yayaya — watch anime';
+  document.title = sub ? `${sub} · b-anime` : 'b-anime — watch anime';
 }
 
 function openTrailerDialog(anime) {
@@ -75,7 +72,7 @@ function openTrailerDialog(anime) {
     icon: ICONS.movie,
     renderBody: (el) => {
       el.innerHTML = `
-        <div class="y-trailer-box">
+        <div class="b-trailer-box">
           <iframe src="${escapeHtml(anime.trailer_embed)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
         </div>
       `;
@@ -92,55 +89,55 @@ function openTrailerDialog(anime) {
 export async function renderHomePage(container, scope) {
   setDocTitle('');
   container.innerHTML = `
-    <div class="y-page y-home-page">
-      <section class="y-hero-skeleton y-shimmer" id="home-hero"></section>
+    <div class="b-page b-home-page">
+      <section class="b-hero-skeleton b-shimmer" id="home-hero"></section>
       <section id="home-continue" hidden></section>
-      <section class="y-quick-genres" id="home-genres"></section>
-      <section class="y-section" id="home-trending">
-        <div class="y-section-head">
+      <section class="b-quick-genres" id="home-genres"></section>
+      <section class="b-section" id="home-trending">
+        <div class="b-section-head">
           <div>
-            <span class="y-eyebrow">Right Now</span>
+            <span class="b-eyebrow">Right Now</span>
             <h2>Trending Anime</h2>
           </div>
           <div id="home-trending-more"></div>
         </div>
-        <div class="y-poster-grid y-skeleton-grid" id="home-trending-grid">
-          ${Array.from({ length: 6 }).map(() => `<div class="y-card-skel y-shimmer"></div>`).join('')}
+        <div class="b-poster-grid b-skeleton-grid" id="home-trending-grid">
+          ${Array.from({ length: 6 }).map(() => `<div class="b-card-skel b-shimmer"></div>`).join('')}
         </div>
       </section>
 
-      <section class="y-section" id="home-recent">
-        <div class="y-section-head">
+      <section class="b-section" id="home-recent">
+        <div class="b-section-head">
           <div>
-            <span class="y-eyebrow">Just Dropped</span>
+            <span class="b-eyebrow">Just Dropped</span>
             <h2>Fresh Episodes</h2>
           </div>
           <div id="home-schedule-btn"></div>
         </div>
-        <div class="y-poster-grid" id="home-recent-grid">
-          ${Array.from({ length: 6 }).map(() => `<div class="y-card-skel y-shimmer"></div>`).join('')}
+        <div class="b-poster-grid" id="home-recent-grid">
+          ${Array.from({ length: 6 }).map(() => `<div class="b-card-skel b-shimmer"></div>`).join('')}
         </div>
       </section>
 
-      <section class="y-section" id="home-discover">
-        <div class="y-section-head y-section-head-tabs">
+      <section class="b-section" id="home-discover">
+        <div class="b-section-head b-section-head-tabs">
           <div>
-            <span class="y-eyebrow">Curated Shelves</span>
+            <span class="b-eyebrow">Curated Shelves</span>
             <h2>Discover More</h2>
           </div>
-          <div id="home-discover-tabs" class="y-tabs-wrap"></div>
+          <div id="home-discover-tabs" class="b-tabs-wrap"></div>
         </div>
-        <div class="y-poster-grid" id="home-discover-grid"></div>
+        <div class="b-poster-grid" id="home-discover-grid"></div>
       </section>
 
-      <section class="y-section" id="home-community" hidden>
-        <div class="y-section-head">
+      <section class="b-section" id="home-community" hidden>
+        <div class="b-section-head">
           <div>
-            <span class="y-eyebrow">Viewer Chatter</span>
+            <span class="b-eyebrow">Viewer Chatter</span>
             <h2>Recent Episode Discussions</h2>
           </div>
         </div>
-        <div class="y-community-grid" id="home-community-grid"></div>
+        <div class="b-community-grid" id="home-community-grid"></div>
       </section>
     </div>
   `;
@@ -187,16 +184,16 @@ export async function renderHomePage(container, scope) {
     }
     cwScope = createScope();
     continueSection.hidden = false;
-    continueSection.className = 'y-section';
+    continueSection.className = 'b-section';
     continueSection.innerHTML = `
-      <div class="y-section-head">
+      <div class="b-section-head">
         <div>
-          <span class="y-eyebrow">Pick Up Where You Left Off</span>
+          <span class="b-eyebrow">Pick Up Where You Left Off</span>
           <h2>Continue Watching</h2>
         </div>
         <div id="cw-history-link"></div>
       </div>
-      <div class="y-cw-row" id="cw-row"></div>
+      <div class="b-cw-row" id="cw-row"></div>
     `;
     cwScope.button(continueSection.querySelector('#cw-history-link'), {
       label: 'Full History',
@@ -210,23 +207,23 @@ export async function renderHomePage(container, scope) {
       const pct = item.duration > 0 ? Math.min(100, Math.round((item.progress / item.duration) * 100)) : 0;
       const title = getTitle(item.title_obj ? { title: item.title_obj } : item);
       const el = document.createElement('div');
-      el.className = 'y-cw-card';
+      el.className = 'b-cw-card';
       el.innerHTML = `
-        <a href="${escapeHtml(href(`/watch/${item.anime_id}/${item.ep_num || 1}`))}" class="y-cw-thumb-wrap">
+        <a href="${escapeHtml(href(`/watch/${item.anime_id}/${item.ep_num || 1}`))}" class="b-cw-thumb-wrap">
           <img src="${escapeHtml(item.banner || item.img || '')}" alt="${escapeHtml(title)}" loading="lazy" />
-          <div class="y-cw-overlay">
-            <span class="y-play-orb y-play-orb-sm">${svgIcon(ICONS.play, 22)}</span>
+          <div class="b-cw-overlay">
+            <span class="b-play-orb b-play-orb-sm">${svgIcon(ICONS.play, 22)}</span>
           </div>
-          <span class="y-pill y-pill-lavender y-cw-ep">EP ${escapeHtml(item.ep_num || 1)}</span>
-          <span class="y-cw-time">${formatDuration(item.progress)} / ${formatDuration(item.duration)}</span>
-          <div class="y-cw-bar"><div style="width:${pct}%"></div></div>
+          <span class="b-pill b-pill-primary b-cw-ep">EP ${escapeHtml(item.ep_num || 1)}</span>
+          <span class="b-cw-time">${formatDuration(item.progress)} / ${formatDuration(item.duration)}</span>
+          <div class="b-cw-bar"><div style="width:${pct}%"></div></div>
         </a>
-        <div class="y-cw-info">
-          <a href="${escapeHtml(href(`/anime/${item.anime_id}`))}" class="y-cw-title">${escapeHtml(title)}</a>
-          <button type="button" class="y-cw-remove" title="Remove from Continue Watching" aria-label="Remove">${svgIcon(ICONS.close, 16)}</button>
+        <div class="b-cw-info">
+          <a href="${escapeHtml(href(`/anime/${item.anime_id}`))}" class="b-cw-title">${escapeHtml(title)}</a>
+          <button type="button" class="b-cw-remove" title="Remove from Continue Watching" aria-label="Remove">${svgIcon(ICONS.close, 16)}</button>
         </div>
       `;
-      el.querySelector('.y-cw-remove')?.addEventListener('click', (e) => {
+      el.querySelector('.b-cw-remove')?.addEventListener('click', (e) => {
         e.preventDefault();
         removeHistoryItem(item.anime_id);
         toast('Removed from Continue Watching');
@@ -252,8 +249,8 @@ export async function renderHomePage(container, scope) {
 
   // 1. Hero Spotlight Carousel
   const heroContainer = container.querySelector('#home-hero');
-  heroContainer.classList.remove('y-hero-skeleton', 'y-shimmer');
-  const spotlights = (homeData.trending?.length ? homeData.trending : homeData.popular || []).slice(0, 7);
+  heroContainer.classList.remove('b-hero-skeleton', 'b-shimmer');
+  const spotlights = filterByMaturity(homeData.trending?.length ? homeData.trending : homeData.popular || []).slice(0, 7);
 
   let heroScope = null;
   let activeSlide = 0;
@@ -267,43 +264,44 @@ export async function renderHomePage(container, scope) {
     heroScope = createScope();
 
     const title = getTitle(item);
-    const desc = item.description || 'Stream all episodes in crisp HD with subbed and dubbed audio options on yayaya.';
+    const desc = item.description || 'Stream all episodes in crisp HD with subbed and dubbed audio options on b-anime.';
     const hist = getHistoryEntry(item.id);
     const watchEp = hist?.ep_num || 1;
+    const ratingLabel = maturityLabel(item);
 
-    heroContainer.className = 'y-hero-card';
+    heroContainer.className = 'b-hero-card';
     heroContainer.innerHTML = `
-      <div class="y-hero-backdrop" style="background-image:url('${escapeHtml(item.banner || item.poster || '')}')"></div>
-      <div class="y-hero-scrim"></div>
-      <div class="y-hero-content">
-        <div class="y-hero-chips">
-          <span class="y-pill y-pill-spotlight">${svgIcon(ICONS.sparkles, 13)} #${activeSlide + 1} Spotlight</span>
-          ${item.average_score ? `<span class="y-pill y-pill-score">${svgIcon(ICONS.star, 12)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
-          <span class="y-pill y-pill-dark">${escapeHtml(item.format || 'TV')}</span>
-          ${item.year ? `<span class="y-pill y-pill-dark">${escapeHtml(item.year)}</span>` : ''}
-          ${item.total_eps ? `<span class="y-pill y-pill-dark">${escapeHtml(item.total_eps)} eps</span>` : ''}
+      <div class="b-hero-backdrop" style="background-image:url('${escapeHtml(item.banner || item.poster || '')}')"></div>
+      <div class="b-hero-scrim"></div>
+      <div class="b-hero-content">
+        <div class="b-hero-chips">
+          <span class="b-pill b-pill-spotlight">${svgIcon(ICONS.sparkles, 13)} #${activeSlide + 1} Spotlight</span>
+          ${item.average_score ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 12)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
+          <span class="b-pill b-pill-dark">${escapeHtml(item.format || 'TV')}</span>
+          ${item.year ? `<span class="b-pill b-pill-dark">${escapeHtml(item.year)}</span>` : ''}
+          ${item.total_eps ? `<span class="b-pill b-pill-dark">${escapeHtml(item.total_eps)} eps</span>` : ''}
+          ${ratingLabel ? `<span class="b-pill b-pill-rating">${svgIcon(ICONS.shield, 12)} ${escapeHtml(ratingLabel)}</span>` : ''}
         </div>
 
         ${item.clear_logo
-          ? `<img class="y-hero-logo" src="${escapeHtml(item.clear_logo)}" alt="${escapeHtml(title)}" />`
-          : `<h1 class="y-hero-title">${escapeHtml(title)}</h1>`
+          ? `<img class="b-hero-logo" src="${escapeHtml(item.clear_logo)}" alt="${escapeHtml(title)}" />`
+          : `<h1 class="b-hero-title">${escapeHtml(title)}</h1>`
         }
 
-        <p class="y-hero-desc">${escapeHtml(desc)}</p>
+        <p class="b-hero-desc">${escapeHtml(desc)}</p>
 
-        <div class="y-hero-actions">
+        <div class="b-hero-actions">
           <span id="hero-watch"></span>
           <span id="hero-details"></span>
-          <span id="hero-library"></span>
           ${item.trailer_embed ? `<span id="hero-trailer"></span>` : ''}
         </div>
       </div>
 
-      <div class="y-hero-nav">
-        <div class="y-hero-dots">
-          ${spotlights.map((_, i) => `<button type="button" class="y-hero-dot ${i === activeSlide ? 'is-active' : ''}" data-slide="${i}" aria-label="Spotlight ${i + 1}"></button>`).join('')}
+      <div class="b-hero-nav">
+        <div class="b-hero-dots">
+          ${spotlights.map((_, i) => `<button type="button" class="b-hero-dot ${i === activeSlide ? 'is-active' : ''}" data-slide="${i}" aria-label="Spotlight ${i + 1}"></button>`).join('')}
         </div>
-        <div class="y-hero-arrows">
+        <div class="b-hero-arrows">
           <span id="hero-prev"></span>
           <span id="hero-next"></span>
         </div>
@@ -324,15 +322,6 @@ export async function renderHomePage(container, scope) {
       variant: 'tonal',
       size: 'm',
       href: href(`/anime/${item.id}`)
-    });
-
-    const savedWl = getWatchlistEntry(item.id);
-    heroScope.button(heroContainer.querySelector('#hero-library'), {
-      label: savedWl ? 'Saved' : 'Library',
-      icon: savedWl ? ICONS.bookmarkCheck : ICONS.bookmarkAdd,
-      variant: 'outlined',
-      size: 'm',
-      onclick: () => openWatchlistDialog(item, () => renderHeroSlide(activeSlide))
     });
 
     if (item.trailer_embed) {
@@ -381,16 +370,16 @@ export async function renderHomePage(container, scope) {
 
   // 2. Trending Grid
   const trendingGrid = container.querySelector('#home-trending-grid');
-  trendingGrid.classList.remove('y-skeleton-grid');
+  trendingGrid.classList.remove('b-skeleton-grid');
   trendingGrid.innerHTML = '';
-  (homeData.trending || []).slice(0, 12).forEach((anime) => {
+  filterByMaturity(homeData.trending || []).slice(0, 12).forEach((anime) => {
     trendingGrid.appendChild(createAnimeCardElement(anime, scope));
   });
 
   // 3. Fresh Episodes Grid (watchDirect = true)
   const recentGrid = container.querySelector('#home-recent-grid');
   recentGrid.innerHTML = '';
-  (recentData.results || []).slice(0, 12).forEach((item) => {
+  filterByMaturity(recentData.results || []).slice(0, 12).forEach((item) => {
     recentGrid.appendChild(
       createAnimeCardElement(item, scope, {
         watchDirect: true,
@@ -405,10 +394,10 @@ export async function renderHomePage(container, scope) {
   const discoverGrid = container.querySelector('#home-discover-grid');
   let shelfScope = null;
   const shelves = {
-    seasonal: homeData.seasonal || [],
-    top: homeData.top || [],
-    popular: homeData.popular || [],
-    upcoming: homeData.upcoming || []
+    seasonal: filterByMaturity(homeData.seasonal || []),
+    top: filterByMaturity(homeData.top || []),
+    popular: filterByMaturity(homeData.popular || []),
+    upcoming: filterByMaturity(homeData.upcoming || [])
   };
 
   const renderShelf = (key) => {
@@ -441,13 +430,13 @@ export async function renderHomePage(container, scope) {
     const commGrid = container.querySelector('#home-community-grid');
     commSec.hidden = false;
     commGrid.innerHTML = recentThreads.slice(0, 6).map((th) => `
-      <a class="y-comm-card" href="${escapeHtml(href(`/watch/${th.anime_id}/${th.ep_num || 1}`))}">
-        <div class="y-comm-head">
-          <span class="y-comm-user">${escapeHtml(th.user.name)}</span>
-          <span class="y-pill y-pill-lavender">EP ${escapeHtml(th.ep_num)}</span>
-          <span class="y-comm-time">${escapeHtml(timeAgo(th.created_at))}</span>
+      <a class="b-comm-card" href="${escapeHtml(href(`/watch/${th.anime_id}/${th.ep_num || 1}`))}">
+        <div class="b-comm-head">
+          <span class="b-comm-user">${escapeHtml(th.user.name)}</span>
+          <span class="b-pill b-pill-primary">EP ${escapeHtml(th.ep_num)}</span>
+          <span class="b-comm-time">${escapeHtml(timeAgo(th.created_at))}</span>
         </div>
-        <p class="y-comm-body">${th.spoiler ? '<em>[Spoiler tagged comment — click to view]</em>' : escapeHtml(th.text || 'Shared a reaction GIF')}</p>
+        <p class="b-comm-body">${th.spoiler ? '<em>[Spoiler tagged comment — click to view]</em>' : escapeHtml(th.text || 'Shared a reaction GIF')}</p>
       </a>
     `).join('');
   }
@@ -478,35 +467,35 @@ export async function renderBrowsePage(container, scope, route) {
   }
 
   container.innerHTML = `
-    <div class="y-page y-browse-page">
-      <header class="y-page-header">
+    <div class="b-page b-browse-page">
+      <header class="b-page-header">
         <div>
-          <span class="y-eyebrow">Catalog Explorer</span>
+          <span class="b-eyebrow">Catalog Explorer</span>
           <h1>Browse &amp; Search</h1>
         </div>
         <div id="browse-reset-slot"></div>
       </header>
 
-      <section class="y-filter-deck">
-        <div class="y-filter-search-row">
-          <div id="browse-search-field" class="y-filter-search-box"></div>
+      <section class="b-filter-deck">
+        <div class="b-filter-search-row">
+          <div id="browse-search-field" class="b-filter-search-box"></div>
         </div>
-        <div class="y-filter-selects">
+        <div class="b-filter-selects">
           <div id="browse-sort"></div>
           <div id="browse-format"></div>
           <div id="browse-status"></div>
           <div id="browse-season"></div>
           <div id="browse-year"></div>
         </div>
-        <div class="y-genre-chips" id="browse-genres"></div>
+        <div class="b-genre-chips" id="browse-genres"></div>
       </section>
 
-      <div class="y-results-bar">
-        <span id="browse-status-text" class="y-muted">Loading catalog…</span>
+      <div class="b-results-bar">
+        <span id="browse-status-text" class="b-muted">Loading catalog…</span>
       </div>
 
-      <div class="y-poster-grid" id="browse-grid"></div>
-      <div class="y-load-more-wrap" id="browse-more-wrap" hidden>
+      <div class="b-poster-grid" id="browse-grid"></div>
+      <div class="b-load-more-wrap" id="browse-more-wrap" hidden>
         <span id="browse-more-btn"></span>
       </div>
     </div>
@@ -567,7 +556,7 @@ export async function renderBrowsePage(container, scope, route) {
     if (!append) {
       resultsScope?.destroy();
       resultsScope = createScope();
-      grid.innerHTML = Array.from({ length: 10 }).map(() => `<div class="y-card-skel y-shimmer"></div>`).join('');
+      grid.innerHTML = Array.from({ length: 10 }).map(() => `<div class="b-card-skel b-shimmer"></div>`).join('');
       moreWrap.hidden = true;
     }
 
@@ -586,15 +575,15 @@ export async function renderBrowsePage(container, scope, route) {
     if (scope.destroyed || mySeq !== fetchSeq) return;
 
     if (!append) grid.innerHTML = '';
-    const list = data.results || [];
+    const list = filterByMaturity(data.results || []);
 
     if (!append && list.length === 0) {
       statusText.textContent = 'No matching anime found.';
       grid.innerHTML = `
-        <div class="y-empty-state">
-          <div class="y-empty-icon">${svgIcon(ICONS.search, 36)}</div>
+        <div class="b-empty-state">
+          <div class="b-empty-icon">${svgIcon(ICONS.search, 36)}</div>
           <h3>No anime matched those filters</h3>
-          <p class="y-muted">Try relaxing a genre or clearing the year/season filter.</p>
+          <p class="b-muted">Try relaxing a genre or clearing the year/season filter.</p>
         </div>
       `;
       moreWrap.hidden = true;
@@ -605,7 +594,7 @@ export async function renderBrowsePage(container, scope, route) {
       grid.appendChild(createAnimeCardElement(anime, resultsScope));
     });
 
-    const shown = grid.querySelectorAll('.y-anime-card').length;
+    const shown = grid.querySelectorAll('.b-anime-card').length;
     statusText.textContent = data.total
       ? `Showing ${shown} of ${data.total.toLocaleString()} titles`
       : `Showing ${shown} titles`;
@@ -730,22 +719,22 @@ export async function renderSchedulePage(container, scope) {
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local'; } catch {}
 
   container.innerHTML = `
-    <div class="y-page y-schedule-page">
-      <header class="y-page-header">
+    <div class="b-page b-schedule-page">
+      <header class="b-page-header">
         <div>
-          <span class="y-eyebrow">Simulcast Calendar</span>
+          <span class="b-eyebrow">Simulcast Calendar</span>
           <h1>Weekly Schedule</h1>
         </div>
-        <div class="y-tz-pill">${svgIcon(ICONS.calendar, 16)} <span id="sched-clock">${escapeHtml(tz)}</span></div>
+        <div class="b-tz-pill">${svgIcon(ICONS.calendar, 16)} <span id="sched-clock">${escapeHtml(tz)}</span></div>
       </header>
 
-      <div class="y-sched-controls">
-        <div id="sched-day-tabs" class="y-tabs-wrap"></div>
-        <div id="sched-type-chips" class="y-chip-row"></div>
+      <div class="b-sched-controls">
+        <div id="sched-day-tabs" class="b-tabs-wrap"></div>
+        <div id="sched-type-chips" class="b-chip-row"></div>
       </div>
 
-      <div id="sched-list" class="y-sched-list">
-        <div class="y-center-loader" id="sched-loader"></div>
+      <div id="sched-list" class="b-sched-list">
+        <div class="b-center-loader" id="sched-loader"></div>
       </div>
     </div>
   `;
@@ -787,7 +776,7 @@ export async function renderSchedulePage(container, scope) {
   let listScope = null;
   let filterChipScope = null;
 
-  const allItems = await getSchedule();
+  const allItems = filterByMaturity(await getSchedule());
   if (scope.destroyed) return;
 
   const renderFilterChips = () => {
@@ -837,10 +826,10 @@ export async function renderSchedulePage(container, scope) {
 
     if (!dayItems.length) {
       listEl.innerHTML = `
-        <div class="y-empty-state">
-          <div class="y-empty-icon">${svgIcon(ICONS.calendar, 36)}</div>
+        <div class="b-empty-state">
+          <div class="b-empty-icon">${svgIcon(ICONS.calendar, 36)}</div>
           <h3>No scheduled episodes for this filter</h3>
-          <p class="y-muted">Pick another day of the week or switch back to All Releases.</p>
+          <p class="b-muted">Pick another day of the week or switch back to All Releases.</p>
         </div>
       `;
       return;
@@ -857,28 +846,30 @@ export async function renderSchedulePage(container, scope) {
         else if (diffMin < 1440) statusBadge = `in ${Math.floor(diffMin / 60)}h ${diffMin % 60}m`;
         else statusBadge = new Date(item.airing_at).toLocaleDateString([], { weekday: 'short' });
       }
+      const ratingLabel = maturityLabel(item);
 
       const row = document.createElement('article');
-      row.className = `y-sched-item ${aired ? 'is-aired' : 'is-upcoming'}`;
+      row.className = `b-sched-item ${aired ? 'is-aired' : 'is-upcoming'}`;
       row.innerHTML = `
-        <div class="y-sched-time-col">
-          <strong class="y-sched-time">${escapeHtml(item.airing_time || 'TBA')}</strong>
-          <span class="y-sched-countdown ${aired ? 'aired' : ''}">${escapeHtml(item.delayed || statusBadge)}</span>
+        <div class="b-sched-time-col">
+          <strong class="b-sched-time">${escapeHtml(item.airing_time || 'TBA')}</strong>
+          <span class="b-sched-countdown ${aired ? 'aired' : ''}">${escapeHtml(item.delayed || statusBadge)}</span>
         </div>
-        <a href="${escapeHtml(href(`/anime/${item.id}`))}" class="y-sched-poster">
+        <a href="${escapeHtml(href(`/anime/${item.id}`))}" class="b-sched-poster">
           <img src="${escapeHtml(item.poster || item.img || '')}" alt="${escapeHtml(title)}" loading="lazy" />
         </a>
-        <div class="y-sched-main">
-          <a href="${escapeHtml(href(`/anime/${item.id}`))}" class="y-sched-title">${escapeHtml(title)}</a>
-          <div class="y-sched-tags">
-            <span class="y-pill y-pill-lavender">Episode ${escapeHtml(item.episode || 1)}</span>
-            <span class="y-pill ${item.is_dub ? 'y-pill-accent' : 'y-pill-dark'}">${item.is_dub ? 'DUB' : 'SUB'}</span>
-            ${item.average_score ? `<span class="y-pill y-pill-score">${svgIcon(ICONS.star, 11)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
+        <div class="b-sched-main">
+          <a href="${escapeHtml(href(`/anime/${item.id}`))}" class="b-sched-title">${escapeHtml(title)}</a>
+          <div class="b-sched-tags">
+            <span class="b-pill b-pill-primary">Episode ${escapeHtml(item.episode || 1)}</span>
+            <span class="b-pill ${item.is_dub ? 'b-pill-accent' : 'b-pill-dark'}">${item.is_dub ? 'DUB' : 'SUB'}</span>
+            ${item.average_score ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 11)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
+            ${ratingLabel ? `<span class="b-pill b-pill-rating">${escapeHtml(ratingLabel)}</span>` : ''}
           </div>
         </div>
-        <div class="y-sched-actions"></div>
+        <div class="b-sched-actions"></div>
       `;
-      listScope.button(row.querySelector('.y-sched-actions'), {
+      listScope.button(row.querySelector('.b-sched-actions'), {
         label: aired ? 'Watch' : 'Details',
         icon: aired ? ICONS.play : ICONS.info,
         variant: aired ? 'filled' : 'tonal',
@@ -913,8 +904,8 @@ export async function renderSchedulePage(container, scope) {
 export async function renderAnimePage(container, scope, route) {
   const animeId = route.params.id;
   container.innerHTML = `
-    <div class="y-page y-anime-page">
-      <div class="y-center-loader" id="anime-loader"></div>
+    <div class="b-page b-anime-page">
+      <div class="b-center-loader" id="anime-loader"></div>
     </div>
   `;
   scope.loader(container.querySelector('#anime-loader'), 52, true);
@@ -927,11 +918,11 @@ export async function renderAnimePage(container, scope, route) {
 
   if (!info) {
     container.innerHTML = `
-      <div class="y-page">
-        <div class="y-empty-state">
-          <div class="y-empty-icon">${svgIcon(ICONS.warning, 36)}</div>
+      <div class="b-page">
+        <div class="b-empty-state">
+          <div class="b-empty-icon">${svgIcon(ICONS.warning, 36)}</div>
           <h3>Couldn't load anime details</h3>
-          <p class="y-muted">This ID might not exist or the metadata service timed out.</p>
+          <p class="b-muted">This ID might not exist or the metadata service timed out.</p>
           <div id="err-back-home" style="margin-top:1rem"></div>
         </div>
       </div>
@@ -951,6 +942,8 @@ export async function renderAnimePage(container, scope, route) {
 
   const hist = getHistoryEntry(info.id);
   const resumeEp = hist?.ep_num || 1;
+  const ratingLabel = maturityLabel(info);
+  const ratingAllowed = isAllowedByMaturity(info);
   const statusMap = {
     RELEASING: 'Airing Now',
     NOT_YET_RELEASED: 'Upcoming',
@@ -958,82 +951,89 @@ export async function renderAnimePage(container, scope, route) {
   };
 
   container.innerHTML = `
-    <div class="y-page y-anime-page">
-      <section class="y-detail-hero">
-        <div class="y-detail-backdrop" style="background-image:url('${escapeHtml(info.banner || info.poster || '')}')"></div>
-        <div class="y-detail-scrim"></div>
-        <div class="y-detail-inner">
-          <div class="y-detail-poster-wrap">
-            <img class="y-detail-poster" src="${escapeHtml(info.poster || '')}" alt="${escapeHtml(title)}" />
+    <div class="b-page b-anime-page">
+      <section class="b-detail-hero">
+        <div class="b-detail-backdrop" style="background-image:url('${escapeHtml(info.banner || info.poster || '')}')"></div>
+        <div class="b-detail-scrim"></div>
+        <div class="b-detail-inner">
+          <div class="b-detail-poster-wrap">
+            <img class="b-detail-poster" src="${escapeHtml(info.poster || '')}" alt="${escapeHtml(title)}" />
           </div>
-          <div class="y-detail-info">
-            <div class="y-hero-chips">
-              ${info.average_score ? `<span class="y-pill y-pill-score">${svgIcon(ICONS.star, 13)} ${(info.average_score / 10).toFixed(1)}</span>` : ''}
-              <span class="y-pill y-pill-lavender">${escapeHtml(statusMap[info.status] || info.status)}</span>
-              <span class="y-pill y-pill-dark">${escapeHtml(info.format || 'TV')}</span>
-              ${info.season || info.year ? `<span class="y-pill y-pill-dark">${escapeHtml([info.season, info.year].filter(Boolean).join(' '))}</span>` : ''}
-              <span class="y-pill y-pill-dark">${escapeHtml(episodes.length || info.total_eps || '?')} Episodes · ${escapeHtml(info.duration || 24)}m</span>
+          <div class="b-detail-info">
+            <div class="b-hero-chips">
+              ${info.average_score ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 13)} ${(info.average_score / 10).toFixed(1)}</span>` : ''}
+              <span class="b-pill b-pill-primary">${escapeHtml(statusMap[info.status] || info.status)}</span>
+              <span class="b-pill b-pill-dark">${escapeHtml(info.format || 'TV')}</span>
+              ${info.season || info.year ? `<span class="b-pill b-pill-dark">${escapeHtml([info.season, info.year].filter(Boolean).join(' '))}</span>` : ''}
+              <span class="b-pill b-pill-dark">${escapeHtml(episodes.length || info.total_eps || '?')} Episodes · ${escapeHtml(info.duration || 24)}m</span>
+              ${ratingLabel ? `<span class="b-pill b-pill-rating">${svgIcon(ICONS.shield, 12)} Rated ${escapeHtml(ratingLabel)}</span>` : ''}
             </div>
 
             ${info.clear_logo
-              ? `<img class="y-detail-logo" src="${escapeHtml(info.clear_logo)}" alt="${escapeHtml(title)}" />`
-              : `<h1 class="y-detail-title">${escapeHtml(title)}</h1>`
+              ? `<img class="b-detail-logo" src="${escapeHtml(info.clear_logo)}" alt="${escapeHtml(title)}" />`
+              : `<h1 class="b-detail-title">${escapeHtml(title)}</h1>`
             }
-            ${altTitle ? `<p class="y-detail-alt">${escapeHtml(altTitle)}</p>` : ''}
+            ${altTitle ? `<p class="b-detail-alt">${escapeHtml(altTitle)}</p>` : ''}
 
-            <div class="y-detail-actions">
+            ${!ratingAllowed && ratingLabel ? `
+              <div class="b-rating-warn">
+                ${svgIcon(ICONS.shield, 18)}
+                <span>This title is rated ${escapeHtml(ratingLabel)} and exceeds your maturity setting. Adjust it in the header or Settings.</span>
+              </div>
+            ` : ''}
+
+            <div class="b-detail-actions">
               <span id="det-watch-btn"></span>
-              <span id="det-wl-btn"></span>
               ${info.trailer_embed ? `<span id="det-trailer-btn"></span>` : ''}
               <span id="det-share-btn"></span>
             </div>
 
-            <div class="y-detail-genres" id="det-genres"></div>
+            <div class="b-detail-genres" id="det-genres"></div>
 
-            <div class="y-synopsis-box">
-              <p id="det-desc" class="y-synopsis is-clamped">${escapeHtml(info.description || 'No synopsis available.')}</p>
-              ${(info.description || '').length > 320 ? `<button type="button" class="y-link-btn" id="det-desc-toggle">Read more</button>` : ''}
+            <div class="b-synopsis-box">
+              <p id="det-desc" class="b-synopsis is-clamped">${escapeHtml(info.description || 'No synopsis available.')}</p>
+              ${(info.description || '').length > 320 ? `<button type="button" class="b-link-btn" id="det-desc-toggle">Read more</button>` : ''}
             </div>
           </div>
         </div>
       </section>
 
       ${info.relations?.length ? `
-        <section class="y-section">
-          <div class="y-section-head">
+        <section class="b-section">
+          <div class="b-section-head">
             <div>
-              <span class="y-eyebrow">Franchise &amp; Chronology</span>
+              <span class="b-eyebrow">Franchise &amp; Chronology</span>
               <h2>Related Seasons &amp; Movies</h2>
             </div>
           </div>
-          <div class="y-poster-grid y-poster-grid-sm" id="det-relations-grid"></div>
+          <div class="b-poster-grid b-poster-grid-sm" id="det-relations-grid"></div>
         </section>
       ` : ''}
 
-      <section class="y-section" id="det-episodes-sec">
-        <div class="y-section-head y-ep-header">
+      <section class="b-section" id="det-episodes-sec">
+        <div class="b-section-head b-ep-header">
           <div>
-            <span class="y-eyebrow">Stream</span>
+            <span class="b-eyebrow">Stream</span>
             <h2>Episodes (${episodes.length})</h2>
           </div>
-          <div class="y-ep-toolbar">
+          <div class="b-ep-toolbar">
             <div id="det-ep-search" style="min-width:13rem"></div>
             <div id="det-ep-view-mode"></div>
           </div>
         </div>
-        <div class="y-chip-row" id="det-ep-ranges"></div>
-        <div id="det-ep-container" class="y-ep-grid"></div>
+        <div class="b-chip-row" id="det-ep-ranges"></div>
+        <div id="det-ep-container" class="b-ep-grid"></div>
       </section>
 
       ${info.recommendations?.length ? `
-        <section class="y-section">
-          <div class="y-section-head">
+        <section class="b-section">
+          <div class="b-section-head">
             <div>
-              <span class="y-eyebrow">Recommendations</span>
+              <span class="b-eyebrow">Recommendations</span>
               <h2>More Like This</h2>
             </div>
           </div>
-          <div class="y-poster-grid" id="det-recs-grid"></div>
+          <div class="b-poster-grid" id="det-recs-grid"></div>
         </section>
       ` : ''}
     </div>
@@ -1047,26 +1047,6 @@ export async function renderAnimePage(container, scope, route) {
     size: 'm',
     href: href(`/watch/${info.id}/${resumeEp}`)
   });
-
-  // Library button (live updates when edited)
-  const wlSlot = container.querySelector('#det-wl-btn');
-  let wlBtnScope = null;
-  const mountWlBtn = () => {
-    wlBtnScope?.destroy();
-    wlBtnScope = createScope();
-    wlSlot.innerHTML = '';
-    const entry = getWatchlistEntry(info.id);
-    const labelObj = WATCH_STATUSES.find((s) => s.value === entry?.watch_status);
-    wlBtnScope.button(wlSlot, {
-      label: entry ? (labelObj?.label || 'In Library') : 'Add to Library',
-      icon: entry ? ICONS.bookmarkCheck : ICONS.bookmarkAdd,
-      variant: entry ? 'tonal' : 'outlined',
-      size: 'm',
-      onclick: () => openWatchlistDialog(info, mountWlBtn)
-    });
-  };
-  mountWlBtn();
-  scope.onCleanup(() => wlBtnScope?.destroy());
 
   if (info.trailer_embed) {
     scope.button(container.querySelector('#det-trailer-btn'), {
@@ -1116,7 +1096,7 @@ export async function renderAnimePage(container, scope, route) {
   // Relations
   if (info.relations?.length) {
     const relGrid = container.querySelector('#det-relations-grid');
-    info.relations.slice(0, 10).forEach((rel) => {
+    filterByMaturity(info.relations).slice(0, 10).forEach((rel) => {
       relGrid.appendChild(createAnimeCardElement(rel, scope, { relationBadge: rel.relation_type }));
     });
   }
@@ -1197,16 +1177,16 @@ export async function renderAnimePage(container, scope, route) {
 
     if (!visible.length) {
       epContainer.className = '';
-      epContainer.innerHTML = `<p class="y-muted">No matching episodes.</p>`;
+      epContainer.innerHTML = `<p class="b-muted">No matching episodes.</p>`;
       return;
     }
 
     if (epLayout === 'compact') {
-      epContainer.className = 'y-ep-number-grid';
+      epContainer.className = 'b-ep-number-grid';
       epContainer.innerHTML = visible.map((ep) => {
         const prog = getEpisodeProgress(info.id, ep.ep_num);
         return `
-          <a class="y-ep-num-tile ${prog.watched ? 'is-watched' : ''} ${ep.ep_num === resumeEp && hist ? 'is-current' : ''}"
+          <a class="b-ep-num-tile ${prog.watched ? 'is-watched' : ''} ${ep.ep_num === resumeEp && hist ? 'is-current' : ''}"
              href="${escapeHtml(href(`/watch/${info.id}/${ep.ep_num}`))}"
              title="${escapeHtml(ep.name || `Episode ${ep.ep_num}`)}">
             <span>${ep.ep_num}</span>
@@ -1216,22 +1196,22 @@ export async function renderAnimePage(container, scope, route) {
       return;
     }
 
-    epContainer.className = 'y-ep-grid';
+    epContainer.className = 'b-ep-grid';
     epContainer.innerHTML = visible.map((ep) => {
       const prog = getEpisodeProgress(info.id, ep.ep_num);
       const pct = prog.duration > 0 ? Math.min(100, Math.round((prog.progress / prog.duration) * 100)) : 0;
       const thumb = ep.img || info.banner || info.poster || '';
       return `
-        <a class="y-ep-card ${prog.watched ? 'is-watched' : ''}" href="${escapeHtml(href(`/watch/${info.id}/${ep.ep_num}`))}">
-          <div class="y-ep-thumb">
+        <a class="b-ep-card ${prog.watched ? 'is-watched' : ''}" href="${escapeHtml(href(`/watch/${info.id}/${ep.ep_num}`))}">
+          <div class="b-ep-thumb">
             ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : ''}
-            <span class="y-pill y-pill-lavender y-ep-num-badge">EP ${ep.ep_num}</span>
-            ${prog.watched ? `<span class="y-ep-watched-tag">${svgIcon(ICONS.check, 13)} Watched</span>` : ''}
-            ${pct > 0 ? `<div class="y-card-progress"><div class="y-card-progress-fill" style="width:${pct}%"></div></div>` : ''}
+            <span class="b-pill b-pill-primary b-ep-num-badge">EP ${ep.ep_num}</span>
+            ${prog.watched ? `<span class="b-ep-watched-tag">${svgIcon(ICONS.check, 13)} Watched</span>` : ''}
+            ${pct > 0 ? `<div class="b-card-progress"><div class="b-card-progress-fill" style="width:${pct}%"></div></div>` : ''}
           </div>
-          <div class="y-ep-body">
+          <div class="b-ep-body">
             <h4>${escapeHtml(ep.name || `Episode ${ep.ep_num}`)}</h4>
-            ${ep.desc ? `<p>${escapeHtml(ep.desc)}</p>` : `<p class="y-muted">${ep.runtime || 24} min</p>`}
+            ${ep.desc ? `<p>${escapeHtml(ep.desc)}</p>` : `<p class="b-muted">${ep.runtime || 24} min</p>`}
           </div>
         </a>
       `;
@@ -1261,7 +1241,7 @@ export async function renderAnimePage(container, scope, route) {
   // Recommendations
   if (info.recommendations?.length) {
     const recGrid = container.querySelector('#det-recs-grid');
-    info.recommendations.slice(0, 12).forEach((rec) => {
+    filterByMaturity(info.recommendations).slice(0, 12).forEach((rec) => {
       recGrid.appendChild(createAnimeCardElement(rec, scope));
     });
   }
@@ -1280,60 +1260,60 @@ export async function renderWatchPage(container, scope, route) {
   let theaterMode = false;
 
   container.innerHTML = `
-    <div class="y-page y-watch-page" id="watch-root">
-      <div class="y-watch-layout">
-        <div class="y-watch-primary">
-          <div class="y-player-ambient-wrap ${settings.ambient_mode ? 'is-ambient' : ''}" id="yayaya-player-stage">
-            <div class="y-ambient-glow" id="watch-ambient-glow"></div>
-            <div class="y-player-box" id="watch-player-box">
-              <div class="y-center-loader" id="watch-player-loader"></div>
+    <div class="b-page b-watch-page" id="watch-root">
+      <div class="b-watch-layout">
+        <div class="b-watch-primary">
+          <div class="b-player-ambient-wrap ${settings.ambient_mode ? 'is-ambient' : ''}" id="b-anime-player-stage">
+            <div class="b-ambient-glow" id="watch-ambient-glow"></div>
+            <div class="b-player-box" id="watch-player-box">
+              <div class="b-center-loader" id="watch-player-loader"></div>
             </div>
           </div>
 
-          <section class="y-watch-deck">
-            <div class="y-watch-deck-top">
-              <div class="y-ep-nav-btns">
+          <section class="b-watch-deck">
+            <div class="b-watch-deck-top">
+              <div class="b-ep-nav-btns">
                 <span id="watch-prev-btn"></span>
-                <div class="y-now-playing-label">
-                  <span class="y-eyebrow">Now Playing</span>
+                <div class="b-now-playing-label">
+                  <span class="b-eyebrow">Now Playing</span>
                   <strong id="watch-ep-title">Episode ${epNum}</strong>
                 </div>
                 <span id="watch-next-btn"></span>
               </div>
-              <div class="y-watch-toggles" id="watch-quick-toggles"></div>
+              <div class="b-watch-toggles" id="watch-quick-toggles"></div>
             </div>
 
-            <div class="y-server-bar">
-              <div class="y-audio-switch" id="watch-audio-switch"></div>
-              <div class="y-server-chips" id="watch-server-chips"></div>
+            <div class="b-server-bar">
+              <div class="b-audio-switch" id="watch-audio-switch"></div>
+              <div class="b-server-chips" id="watch-server-chips"></div>
             </div>
           </section>
 
-          <section class="y-watch-meta-card" id="watch-meta-card">
-            <div class="y-shimmer" style="height:5.5rem;border-radius:var(--m3-shape-large)"></div>
+          <section class="b-watch-meta-card" id="watch-meta-card">
+            <div class="b-shimmer" style="height:5.5rem;border-radius:var(--m3-shape-large)"></div>
           </section>
 
-          <section class="y-comments-section" id="watch-comments">
-            <div class="y-section-head">
+          <section class="b-comments-section" id="watch-comments">
+            <div class="b-section-head">
               <div>
-                <span class="y-eyebrow">Community</span>
+                <span class="b-eyebrow">Community</span>
                 <h2 id="watch-comments-heading">Episode ${epNum} Discussion</h2>
               </div>
             </div>
-            <div class="y-comment-composer" id="comment-composer"></div>
-            <div class="y-comment-list" id="comment-list"></div>
+            <div class="b-comment-composer" id="comment-composer"></div>
+            <div class="b-comment-list" id="comment-list"></div>
           </section>
         </div>
 
-        <aside class="y-watch-sidebar">
-          <div class="y-ep-panel">
-            <div class="y-ep-panel-head">
+        <aside class="b-watch-sidebar">
+          <div class="b-ep-panel">
+            <div class="b-ep-panel-head">
               <h3>Episodes</h3>
-              <span class="y-muted" id="watch-ep-count">…</span>
+              <span class="b-muted" id="watch-ep-count">…</span>
             </div>
-            <div id="watch-ep-search" class="y-ep-panel-search"></div>
-            <div id="watch-ep-ranges" class="y-chip-row y-ep-panel-ranges"></div>
-            <div id="watch-ep-list" class="y-ep-panel-list"></div>
+            <div id="watch-ep-search" class="b-ep-panel-search"></div>
+            <div id="watch-ep-ranges" class="b-chip-row b-ep-panel-ranges"></div>
+            <div id="watch-ep-list" class="b-ep-panel-list"></div>
           </div>
         </aside>
       </div>
@@ -1363,7 +1343,7 @@ export async function renderWatchPage(container, scope, route) {
     playerHandle = null;
 
     const box = container.querySelector('#watch-player-box');
-    box.innerHTML = `<div class="y-center-loader" id="watch-stream-spin"></div>`;
+    box.innerHTML = `<div class="b-center-loader" id="watch-stream-spin"></div>`;
     const spinScope = createScope();
     spinScope.loader(box.querySelector('#watch-stream-spin'), 48, true);
 
@@ -1496,7 +1476,7 @@ export async function renderWatchPage(container, scope, route) {
         onclick: () => {
           const next = !curS.ambient_mode;
           updateSettings({ ambient_mode: next });
-          container.querySelector('#yayaya-player-stage')?.classList.toggle('is-ambient', next);
+          container.querySelector('#b-anime-player-stage')?.classList.toggle('is-ambient', next);
           renderServerControls();
         }
       }
@@ -1645,11 +1625,11 @@ export async function renderWatchPage(container, scope, route) {
       const prog = getEpisodeProgress(animeId, e.ep_num);
       return `
         <a href="${escapeHtml(href(`/watch/${animeId}/${e.ep_num}`))}"
-           class="y-sb-ep ${isCurrent ? 'is-active' : ''} ${prog.watched ? 'is-watched' : ''}"
+           class="b-sb-ep ${isCurrent ? 'is-active' : ''} ${prog.watched ? 'is-watched' : ''}"
            data-ep="${e.ep_num}">
-          <span class="y-sb-ep-num">${e.ep_num}</span>
-          <span class="y-sb-ep-name">${escapeHtml(e.name || `Episode ${e.ep_num}`)}</span>
-          ${isCurrent ? `<span class="y-sb-playing">${svgIcon(ICONS.play, 16)}</span>` : (prog.watched ? `<span class="y-sb-check">${svgIcon(ICONS.check, 14)}</span>` : '')}
+          <span class="b-sb-ep-num">${e.ep_num}</span>
+          <span class="b-sb-ep-name">${escapeHtml(e.name || `Episode ${e.ep_num}`)}</span>
+          ${isCurrent ? `<span class="b-sb-playing">${svgIcon(ICONS.play, 16)}</span>` : (prog.watched ? `<span class="b-sb-check">${svgIcon(ICONS.check, 14)}</span>` : '')}
         </a>
       `;
     }).join('');
@@ -1674,37 +1654,38 @@ export async function renderWatchPage(container, scope, route) {
   renderSidebarRanges();
   renderSidebarEpisodes();
 
-  // Populate Watch Metadata & Action Card (Like, Views, Download, Library, Share, Seasons)
+  // Populate Watch Metadata & Action Card (Like, Views, Download, Share, Seasons)
   const metaCard = container.querySelector('#watch-meta-card');
   const epTargetKey = `${animeId}_ep_${epNum}`;
   let metaScope = createScope();
 
   const renderMetaCard = async () => {
+    const ratingLabel = maturityLabel(animeInfo);
     metaCard.innerHTML = `
-      <div class="y-watch-anime-row">
-        <a href="${escapeHtml(href(`/anime/${animeId}`))}" class="y-watch-mini-poster">
+      <div class="b-watch-anime-row">
+        <a href="${escapeHtml(href(`/anime/${animeId}`))}" class="b-watch-mini-poster">
           ${animeInfo.poster ? `<img src="${escapeHtml(animeInfo.poster)}" alt="${escapeHtml(animeTitle)}" />` : ''}
         </a>
-        <div class="y-watch-anime-text">
-          <a href="${escapeHtml(href(`/anime/${animeId}`))}" class="y-watch-anime-title">${escapeHtml(animeTitle)}</a>
-          <p class="y-muted">
+        <div class="b-watch-anime-text">
+          <a href="${escapeHtml(href(`/anime/${animeId}`))}" class="b-watch-anime-title">${escapeHtml(animeTitle)}</a>
+          <p class="b-muted">
             ${escapeHtml([animeInfo.format || 'TV', animeInfo.year, animeInfo.status === 'RELEASING' ? 'Airing' : 'Finished'].filter(Boolean).join(' · '))}
+            ${ratingLabel ? ` · Rated ${escapeHtml(ratingLabel)}` : ''}
             <span id="watch-views-pill"></span>
           </p>
           ${animeInfo.seasons?.length > 1 ? `
-            <div class="y-seasons-strip">
+            <div class="b-seasons-strip">
               ${animeInfo.seasons.slice(0, 8).map((s) => `
-                <a href="${escapeHtml(href(`/anime/${s.id}`))}" class="y-season-pill ${String(s.id) === String(animeId) ? 'is-current' : ''}">
+                <a href="${escapeHtml(href(`/anime/${s.id}`))}" class="b-season-pill ${String(s.id) === String(animeId) ? 'is-current' : ''}">
                   ${escapeHtml(s.relation || getTitle(s))}
                 </a>
               `).join('')}
             </div>
           ` : ''}
         </div>
-        <div class="y-watch-action-btns">
+        <div class="b-watch-action-btns">
           <span id="watch-like-btn"></span>
           <span id="watch-dl-btn"></span>
-          <span id="watch-wl-btn"></span>
           <span id="watch-share-btn"></span>
         </div>
       </div>
@@ -1732,7 +1713,7 @@ export async function renderWatchPage(container, scope, route) {
         variant: liked ? 'filled' : 'tonal',
         size: 'xs',
         onclick: async () => {
-          const next = await toggleReaction(epTargetKey, 'episode', getUser()?.id || 'usr_yayaya_guest');
+          const next = await toggleReaction(epTargetKey, 'episode', 'usr_banime_guest');
           rxState = {
             reaction: next,
             likes: Math.max(0, rxState.likes + (next === 'like' ? 1 : -1))
@@ -1756,9 +1737,9 @@ export async function renderWatchPage(container, scope, route) {
           icon: ICONS.download,
           renderBody: (el) => {
             el.innerHTML = `
-              <div class="y-dl-links">
+              <div class="b-dl-links">
                 ${links.map((l) => `
-                  <a class="y-dl-row" href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" data-external>
+                  <a class="b-dl-row" href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" data-external>
                     <span>${escapeHtml(l.name)}</span>
                     ${svgIcon(ICONS.openInNew, 18)}
                   </a>
@@ -1771,15 +1752,6 @@ export async function renderWatchPage(container, scope, route) {
           }
         });
       }
-    });
-
-    const wlSaved = getWatchlistEntry(animeId);
-    metaScope.button(metaCard.querySelector('#watch-wl-btn'), {
-      label: wlSaved ? 'Saved' : 'Library',
-      icon: wlSaved ? ICONS.bookmarkCheck : ICONS.bookmarkAdd,
-      variant: 'outlined',
-      size: 'xs',
-      onclick: () => openWatchlistDialog(animeInfo)
     });
 
     metaScope.button(metaCard.querySelector('#watch-share-btn'), {
@@ -1823,11 +1795,11 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
 
   composerEl.innerHTML = `
     <div id="cm-input-slot"></div>
-    <div id="cm-gif-preview" class="y-gif-preview" hidden></div>
-    <div class="y-cm-footer">
-      <label class="y-switch-label"><span id="cm-spoiler-sw"></span> <span>Spoiler</span></label>
+    <div id="cm-gif-preview" class="b-gif-preview" hidden></div>
+    <div class="b-cm-footer">
+      <label class="b-switch-label"><span id="cm-spoiler-sw"></span> <span>Spoiler</span></label>
       <span id="cm-gif-btn"></span>
-      <span class="y-muted y-hide-xs" style="font-size:0.78rem">Tip: write <code>04:20</code> for clickable timestamps</span>
+      <span class="b-muted b-hide-xs" style="font-size:0.78rem">Tip: write <code>04:20</code> for clickable timestamps</span>
       <span id="cm-submit-btn" style="margin-left:auto"></span>
     </div>
   `;
@@ -1854,9 +1826,9 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
     gifPreview.hidden = false;
     gifPreview.innerHTML = `
       <img src="${escapeHtml(draftGif)}" alt="Selected GIF" />
-      <button type="button" class="y-gif-remove" aria-label="Remove GIF">${svgIcon(ICONS.close, 16)}</button>
+      <button type="button" class="b-gif-remove" aria-label="Remove GIF">${svgIcon(ICONS.close, 16)}</button>
     `;
-    gifPreview.querySelector('.y-gif-remove')?.addEventListener('click', () => {
+    gifPreview.querySelector('.b-gif-remove')?.addEventListener('click', () => {
       draftGif = '';
       updateGifPreview();
     });
@@ -1874,13 +1846,13 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
         renderBody: (bodyEl, dScope, close) => {
           bodyEl.innerHTML = `
             <div id="gif-q-slot" style="margin-bottom:0.75rem"></div>
-            <div id="gif-grid" class="y-gif-grid"></div>
+            <div id="gif-grid" class="b-gif-grid"></div>
           `;
           const grid = bodyEl.querySelector('#gif-grid');
           const loadGifs = async (q = '') => {
             const urls = await searchGifs(q);
             grid.innerHTML = urls.map((u) => `
-              <button type="button" class="y-gif-pick" data-gif="${escapeHtml(u)}">
+              <button type="button" class="b-gif-pick" data-gif="${escapeHtml(u)}">
                 <img src="${escapeHtml(u)}" alt="GIF" loading="lazy" />
               </button>
             `).join('');
@@ -1928,7 +1900,7 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
           text: draftText,
           gif: draftGif,
           spoiler: draftSpoiler,
-          user: getUser()
+          user: null
         });
         threads.unshift(created);
         draftText = '';
@@ -1950,49 +1922,49 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
     if (headingEl) headingEl.textContent = `Episode ${epNum} Discussion (${threads.length})`;
 
     if (!threads.length) {
-      listEl.innerHTML = `<p class="y-muted" style="padding:1rem 0">No comments yet — be the first to start the discussion!</p>`;
+      listEl.innerHTML = `<p class="b-muted" style="padding:1rem 0">No comments yet — be the first to start the discussion!</p>`;
       return;
     }
 
     const hideSpoilersDefault = getSettings().hide_spoilers;
-    const curUserId = getUser()?.id || ('usr_yayaya_' + (localStorage.getItem('yayaya_anon_id') || ''));
+    const curUserId = 'usr_banime_' + (localStorage.getItem('b-anime_anon_id') || '');
 
     listEl.innerHTML = threads.map((th) => {
       const shouldBlur = th.spoiler && hideSpoilersDefault;
       return `
-        <article class="y-thread-item" data-th-id="${escapeHtml(th.id)}">
-          <div class="y-thread-avatar">
+        <article class="b-thread-item" data-th-id="${escapeHtml(th.id)}">
+          <div class="b-thread-avatar">
             ${th.user.avatar
               ? `<img src="${escapeHtml(th.user.avatar)}" alt="" />`
               : `<span>${escapeHtml((th.user.name || 'U')[0].toUpperCase())}</span>`
             }
           </div>
-          <div class="y-thread-content">
-            <div class="y-thread-meta">
+          <div class="b-thread-content">
+            <div class="b-thread-meta">
               <strong>${escapeHtml(th.user.name)}</strong>
               <span>${escapeHtml(timeAgo(th.created_at))}</span>
-              ${th.spoiler ? `<span class="y-pill y-pill-accent">Spoiler</span>` : ''}
+              ${th.spoiler ? `<span class="b-pill b-pill-accent">Spoiler</span>` : ''}
             </div>
-            <div class="y-thread-body ${shouldBlur ? 'is-blurred' : ''}">
+            <div class="b-thread-body ${shouldBlur ? 'is-blurred' : ''}">
               ${th.text ? `<p>${renderCommentBodyHtml(th.text)}</p>` : ''}
-              ${th.gif ? `<img class="y-thread-gif" src="${escapeHtml(th.gif)}" alt="GIF" loading="lazy" />` : ''}
+              ${th.gif ? `<img class="b-thread-gif" src="${escapeHtml(th.gif)}" alt="GIF" loading="lazy" />` : ''}
             </div>
-            <div class="y-thread-actions">
-              <button type="button" class="y-th-act ${th.reaction === 'like' ? 'is-liked' : ''}" data-like="${escapeHtml(th.id)}">
+            <div class="b-thread-actions">
+              <button type="button" class="b-th-act ${th.reaction === 'like' ? 'is-liked' : ''}" data-like="${escapeHtml(th.id)}">
                 ${svgIcon(ICONS.thumbUp, 14)} <span>${th.likes || 0}</span>
               </button>
               ${th.user.id === curUserId ? `
-                <button type="button" class="y-th-act" data-del="${escapeHtml(th.id)}">
+                <button type="button" class="b-th-act" data-del="${escapeHtml(th.id)}">
                   ${svgIcon(ICONS.delete, 14)} Delete
                 </button>
               ` : ''}
             </div>
             ${th.replies?.length ? `
-              <div class="y-thread-replies">
+              <div class="b-thread-replies">
                 ${th.replies.map((rep) => `
-                  <div class="y-reply-row">
+                  <div class="b-reply-row">
                     <strong>${escapeHtml(rep.user.name)}</strong>
-                    <span class="y-muted">· ${escapeHtml(timeAgo(rep.created_at))}</span>
+                    <span class="b-muted">· ${escapeHtml(timeAgo(rep.created_at))}</span>
                     <p>${renderCommentBodyHtml(rep.text)}</p>
                   </div>
                 `).join('')}
@@ -2003,7 +1975,7 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
       `;
     }).join('');
 
-    listEl.querySelectorAll('.y-thread-body.is-blurred').forEach((b) => {
+    listEl.querySelectorAll('.b-thread-body.is-blurred').forEach((b) => {
       b.addEventListener('click', () => b.classList.remove('is-blurred'));
     });
 
@@ -2012,7 +1984,7 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
         const id = btn.dataset.like;
         const th = threads.find((t) => String(t.id) === String(id));
         if (!th) return;
-        const next = await toggleReaction(id, 'thread', curUserId || 'usr_yayaya_guest');
+        const next = await toggleReaction(id, 'thread', curUserId || 'usr_banime_guest');
         th.reaction = next;
         th.likes = Math.max(0, (th.likes || 0) + (next === 'like' ? 1 : -1));
         renderThreadsList();
@@ -2036,217 +2008,7 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 6. MY LIBRARY / WATCHLIST VIEW
-// ═══════════════════════════════════════════════════════════════════════════
-export async function renderWatchlistPage(container, scope) {
-  setDocTitle('My Library');
-
-  let activeTab = 'all';
-  let searchQuery = '';
-  let sortMode = 'updated';
-  let gridScope = null;
-  let headerScope = null;
-
-  container.innerHTML = `
-    <div class="y-page y-library-page">
-      <section class="y-library-hero" id="lib-hero"></section>
-
-      <div class="y-lib-controls">
-        <div id="lib-tabs" class="y-tabs-wrap"></div>
-        <div class="y-lib-filters">
-          <div id="lib-search" style="flex:1;min-width:13rem"></div>
-          <div id="lib-sort" style="min-width:11rem"></div>
-        </div>
-      </div>
-
-      <div class="y-lib-grid" id="lib-grid"></div>
-    </div>
-  `;
-
-  const renderHero = () => {
-    headerScope?.destroy();
-    headerScope = createScope();
-    const list = getWatchlist();
-    const user = getUser();
-    const totalEps = list.reduce((acc, x) => acc + (Number(x.progress) || 0), 0);
-    const scored = list.filter((x) => Number(x.score) > 0);
-    const meanScore = scored.length
-      ? (scored.reduce((acc, x) => acc + Number(x.score), 0) / scored.length).toFixed(1)
-      : '—';
-
-    const hero = container.querySelector('#lib-hero');
-    hero.innerHTML = `
-      <div class="y-lib-hero-left">
-        ${user?.avatar
-          ? `<img src="${escapeHtml(user.avatar)}" alt="" class="y-lib-avatar" />`
-          : `<div class="y-lib-avatar y-avatar-fallback">${svgIcon(ICONS.bookmark, 28)}</div>`
-        }
-        <div>
-          <span class="y-eyebrow">${user ? 'AniList Connected' : 'Local Library'}</span>
-          <h1>${escapeHtml(user ? `${user.display_name}'s Library` : 'My Anime Library')}</h1>
-        </div>
-      </div>
-      <div class="y-lib-stats">
-        <div class="y-stat-chip"><strong>${list.length}</strong><span>Saved</span></div>
-        <div class="y-stat-chip"><strong>${totalEps}</strong><span>Eps Seen</span></div>
-        <div class="y-stat-chip"><strong>${meanScore}</strong><span>Avg Score</span></div>
-      </div>
-      <div id="lib-anilist-btn"></div>
-    `;
-
-    headerScope.button(hero.querySelector('#lib-anilist-btn'), {
-      label: user ? 'AniList Sync' : 'Import / Sync AniList',
-      icon: ICONS.sync,
-      variant: user ? 'tonal' : 'filled',
-      size: 's',
-      onclick: () => openAniListDialog(() => { renderHero(); renderList(); })
-    });
-  };
-
-  const renderList = () => {
-    gridScope?.destroy();
-    gridScope = createScope();
-    const grid = container.querySelector('#lib-grid');
-    let items = getWatchlist();
-
-    if (activeTab !== 'all') {
-      items = items.filter((x) => x.watch_status === activeTab);
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      items = items.filter((x) => getTitle(x.anime_info || x).toLowerCase().includes(q));
-    }
-
-    items = items.slice().sort((a, b) => {
-      if (sortMode === 'score') return (Number(b.score) || 0) - (Number(a.score) || 0);
-      if (sortMode === 'title') return getTitle(a.anime_info || a).localeCompare(getTitle(b.anime_info || b));
-      if (sortMode === 'progress') return (Number(b.progress) || 0) - (Number(a.progress) || 0);
-      return new Date(b.updated_at || 0) - new Date(a.updated_at || 0);
-    });
-
-    if (!items.length) {
-      grid.innerHTML = `
-        <div class="y-empty-state" style="grid-column:1/-1">
-          <div class="y-empty-icon">${svgIcon(ICONS.bookmarkAdd, 36)}</div>
-          <h3>${getWatchlist().length ? 'Nothing in this status tab' : 'Your library is empty'}</h3>
-          <p class="y-muted">Bookmark shows while browsing or import your AniList collection in one click.</p>
-          <div id="lib-empty-cta" style="margin-top:1rem;display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap"></div>
-        </div>
-      `;
-      const cta = grid.querySelector('#lib-empty-cta');
-      const s1 = document.createElement('span');
-      const s2 = document.createElement('span');
-      cta.append(s1, s2);
-      gridScope.button(s1, { label: 'Browse Anime', icon: ICONS.explore, variant: 'filled', href: href('/browse') });
-      gridScope.button(s2, { label: 'Import AniList', icon: ICONS.sync, variant: 'tonal', onclick: () => openAniListDialog(() => { renderHero(); renderList(); }) });
-      return;
-    }
-
-    grid.innerHTML = '';
-    items.forEach((entry) => {
-      const info = entry.anime_info || { id: entry.anime_id, title: { english: 'Anime' } };
-      const title = getTitle(info);
-      const poster = info.poster || info.cover_image?.large || '';
-      const totalEps = Number(info.episodes) || 0;
-      const prog = Number(entry.progress) || 0;
-      const pct = totalEps > 0 ? Math.min(100, Math.round((prog / totalEps) * 100)) : 0;
-      const stLabel = WATCH_STATUSES.find((s) => s.value === entry.watch_status)?.label || entry.watch_status;
-
-      const card = document.createElement('article');
-      card.className = 'y-lib-card';
-      card.innerHTML = `
-        <a href="${escapeHtml(href(`/anime/${entry.anime_id}`))}" class="y-lib-poster">
-          ${poster ? `<img src="${escapeHtml(poster)}" alt="${escapeHtml(title)}" loading="lazy" />` : `<div class="y-card-poster-empty">${svgIcon(ICONS.tv, 28)}</div>`}
-        </a>
-        <div class="y-lib-body">
-          <div class="y-lib-badges">
-            <span class="y-pill y-pill-lavender">${escapeHtml(stLabel)}</span>
-            ${entry.score > 0 ? `<span class="y-pill y-pill-score">${svgIcon(ICONS.star, 12)} ${entry.score}/10</span>` : ''}
-          </div>
-          <a href="${escapeHtml(href(`/anime/${entry.anime_id}`))}" class="y-lib-title">${escapeHtml(title)}</a>
-          <div class="y-lib-prog-row">
-            <span>Progress: <strong>${prog}</strong>${totalEps ? ` / ${totalEps}` : ' eps'}</span>
-            <button type="button" class="y-plus-ep" title="Increment +1 episode">+1 EP</button>
-          </div>
-          ${totalEps > 0 ? `<div class="y-lib-bar"><div style="width:${pct}%"></div></div>` : ''}
-          ${entry.notes ? `<p class="y-lib-notes">"${escapeHtml(entry.notes)}"</p>` : ''}
-          <div class="y-lib-actions">
-            <span class="lib-watch-slot"></span>
-            <span class="lib-edit-slot"></span>
-          </div>
-        </div>
-      `;
-
-      card.querySelector('.y-plus-ep')?.addEventListener('click', async () => {
-        const nextProg = totalEps > 0 ? Math.min(totalEps, prog + 1) : prog + 1;
-        const autoComplete = totalEps > 0 && nextProg >= totalEps ? 'completed' : entry.watch_status;
-        await upsertWatchlist(info, { progress: nextProg, watch_status: autoComplete });
-      });
-
-      gridScope.button(card.querySelector('.lib-watch-slot'), {
-        label: prog > 0 ? `Ep ${Math.min(totalEps || 9999, prog + 1)}` : 'Watch',
-        icon: ICONS.play,
-        variant: 'filled',
-        size: 'xs',
-        href: href(`/watch/${entry.anime_id}/${Math.max(1, prog || 1)}`)
-      });
-
-      gridScope.button(card.querySelector('.lib-edit-slot'), {
-        label: 'Edit',
-        icon: ICONS.tune,
-        variant: 'tonal',
-        size: 'xs',
-        onclick: () => openWatchlistDialog(info)
-      });
-
-      grid.appendChild(card);
-    });
-  };
-
-  scope.tabs(container.querySelector('#lib-tabs'), {
-    tab: 'all',
-    items: [
-      { name: 'All', value: 'all' },
-      ...WATCH_STATUSES.map((s) => ({ name: s.label, value: s.value }))
-    ],
-    onchange: (val) => { activeTab = val; renderList(); }
-  });
-
-  scope.textField(container.querySelector('#lib-search'), {
-    label: 'Filter library…',
-    value: '',
-    leadingIcon: ICONS.search,
-    oninput: (v) => { searchQuery = v; renderList(); }
-  });
-
-  scope.select(container.querySelector('#lib-sort'), {
-    label: 'Sort By',
-    value: 'updated',
-    options: [
-      { value: 'updated', text: 'Recently Updated' },
-      { value: 'score', text: 'My Score' },
-      { value: 'progress', text: 'Progress' },
-      { value: 'title', text: 'Title A–Z' }
-    ],
-    onchange: (v) => { sortMode = v; renderList(); }
-  });
-
-  renderHero();
-  renderList();
-
-  const unsubWl = subscribe('watchlist', () => { renderHero(); renderList(); });
-  const unsubAuth = subscribe('auth', () => { renderHero(); renderList(); });
-
-  scope.onCleanup(() => {
-    unsubWl();
-    unsubAuth();
-    gridScope?.destroy();
-    headerScope?.destroy();
-  });
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 7. WATCH HISTORY VIEW
+// 6. WATCH HISTORY VIEW
 // ═══════════════════════════════════════════════════════════════════════════
 export async function renderHistoryPage(container, scope) {
   setDocTitle('Watch History');
@@ -2254,17 +2016,17 @@ export async function renderHistoryPage(container, scope) {
   let listScope = null;
 
   container.innerHTML = `
-    <div class="y-page y-history-page">
-      <header class="y-page-header">
+    <div class="b-page b-history-page">
+      <header class="b-page-header">
         <div>
-          <span class="y-eyebrow">Playback Log</span>
+          <span class="b-eyebrow">Playback Log</span>
           <h1>Watch History</h1>
         </div>
         <div id="hist-clear-slot"></div>
       </header>
 
       <div id="hist-search" style="max-width:24rem;margin-bottom:1.25rem"></div>
-      <div class="y-hist-list" id="hist-list"></div>
+      <div class="b-hist-list" id="hist-list"></div>
     </div>
   `;
 
@@ -2279,7 +2041,7 @@ export async function renderHistoryPage(container, scope) {
         headline: 'Clear all watch history?',
         icon: ICONS.delete,
         renderBody: (el) => {
-          el.innerHTML = `<p class="y-muted">This removes your saved playback timestamps on this device. Your Library is not affected.</p>`;
+          el.innerHTML = `<p class="b-muted">This removes your saved playback timestamps on this device.</p>`;
         },
         renderButtons: (el, sc, close) => {
           const s1 = document.createElement('span');
@@ -2319,10 +2081,10 @@ export async function renderHistoryPage(container, scope) {
 
     if (!list.length) {
       wrap.innerHTML = `
-        <div class="y-empty-state">
-          <div class="y-empty-icon">${svgIcon(ICONS.history, 36)}</div>
+        <div class="b-empty-state">
+          <div class="b-empty-icon">${svgIcon(ICONS.history, 36)}</div>
           <h3>No watch history yet</h3>
-          <p class="y-muted">Episodes you watch will automatically save your progress here.</p>
+          <p class="b-muted">Episodes you watch will automatically save your progress here.</p>
           <div id="hist-go-home" style="margin-top:1rem"></div>
         </div>
       `;
@@ -2342,22 +2104,22 @@ export async function renderHistoryPage(container, scope) {
       const watchedCount = item.eps ? Object.values(item.eps).filter((e) => e?.watched).length : 0;
 
       const row = document.createElement('article');
-      row.className = 'y-hist-row';
+      row.className = 'b-hist-row';
       row.innerHTML = `
-        <a href="${escapeHtml(href(`/watch/${item.anime_id}/${item.ep_num || 1}`))}" class="y-hist-thumb">
+        <a href="${escapeHtml(href(`/watch/${item.anime_id}/${item.ep_num || 1}`))}" class="b-hist-thumb">
           <img src="${escapeHtml(item.banner || item.img || '')}" alt="${escapeHtml(title)}" loading="lazy" />
-          <span class="y-pill y-pill-lavender y-cw-ep">EP ${escapeHtml(item.ep_num || 1)}</span>
-          <div class="y-cw-bar"><div style="width:${pct}%"></div></div>
+          <span class="b-pill b-pill-primary b-cw-ep">EP ${escapeHtml(item.ep_num || 1)}</span>
+          <div class="b-cw-bar"><div style="width:${pct}%"></div></div>
         </a>
-        <div class="y-hist-info">
-          <a href="${escapeHtml(href(`/anime/${item.anime_id}`))}" class="y-hist-title">${escapeHtml(title)}</a>
-          <p class="y-muted">
+        <div class="b-hist-info">
+          <a href="${escapeHtml(href(`/anime/${item.anime_id}`))}" class="b-hist-title">${escapeHtml(title)}</a>
+          <p class="b-muted">
             ${formatDuration(item.progress)} / ${formatDuration(item.duration)}
             ${watchedCount > 0 ? ` · ${watchedCount} ep${watchedCount > 1 ? 's' : ''} completed` : ''}
             ${item.updated_at ? ` · ${timeAgo(item.updated_at)}` : ''}
           </p>
         </div>
-        <div class="y-hist-actions">
+        <div class="b-hist-actions">
           <span class="hist-resume"></span>
           <span class="hist-del"></span>
         </div>
@@ -2395,7 +2157,7 @@ export async function renderHistoryPage(container, scope) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 8. SETTINGS & APPEARANCE VIEW
+// 7. SETTINGS VIEW
 // ═══════════════════════════════════════════════════════════════════════════
 export async function renderSettingsPage(container, scope) {
   setDocTitle('Settings');
@@ -2405,93 +2167,69 @@ export async function renderSettingsPage(container, scope) {
     innerScope?.destroy();
     innerScope = createScope();
     const s = getSettings();
-    const wispStatus = window.WispNet?.status?.() || { enabled: false, servers: [] };
 
     container.innerHTML = `
-      <div class="y-page y-settings-page">
-        <header class="y-page-header">
+      <div class="b-page b-settings-page">
+        <header class="b-page-header">
           <div>
-            <span class="y-eyebrow">Preferences</span>
+            <span class="b-eyebrow">Preferences</span>
             <h1>Settings</h1>
           </div>
           <div id="set-reset-btn"></div>
         </header>
 
-        <div class="y-settings-grid">
-          <section class="y-settings-card">
-            <h2>Appearance &amp; Material 3 Lavender</h2>
-            <p class="y-muted">Customize yayaya's Material 3 lavender palette, density, and language.</p>
+        <div class="b-settings-grid">
+          <section class="b-settings-card">
+            <h2>Preferences</h2>
+            <p class="b-muted">Language and content visibility.</p>
 
-            <div class="y-set-row">
-              <div>
-                <strong>Color Mode</strong>
-                <p class="y-muted">Light lavender, dark lavender, or follow device</p>
-              </div>
-              <div id="set-theme-group"></div>
-            </div>
-
-            <div class="y-set-row">
-              <div>
-                <strong>Component Density</strong>
-                <p class="y-muted">Adjusts Material 3 <code>--density</code> spacing across controls</p>
-              </div>
-              <div id="set-density-group"></div>
-            </div>
-
-            <div class="y-set-row">
+            <div class="b-set-row">
               <div>
                 <strong>Title Language</strong>
-                <p class="y-muted">Preferred display language for anime titles</p>
+                <p class="b-muted">Preferred display language for anime titles</p>
               </div>
               <div id="set-lang-select" style="min-width:11rem"></div>
             </div>
+
+            <div class="b-set-row">
+              <div>
+                <strong>Maturity Rating</strong>
+                <p class="b-muted">Only show titles rated at or below this level</p>
+              </div>
+              <div id="set-maturity-select" style="min-width:11rem"></div>
+            </div>
           </section>
 
-          <section class="y-settings-card">
+          <section class="b-settings-card">
             <h2>Playback &amp; Streaming</h2>
-            <p class="y-muted">Configure your default server, audio track, and player automation.</p>
+            <p class="b-muted">Configure your default server, audio track, and player automation.</p>
 
-            <div class="y-set-row">
+            <div class="b-set-row">
               <div>
                 <strong>Default Audio</strong>
-                <p class="y-muted">Preferred Japanese SUB or English DUB</p>
+                <p class="b-muted">Preferred Japanese SUB or English DUB</p>
               </div>
               <div id="set-audio-group"></div>
             </div>
 
-            <div class="y-set-row">
+            <div class="b-set-row">
               <div>
                 <strong>Default Stream Server</strong>
-                <p class="y-muted">Primary provider used when opening an episode</p>
+                <p class="b-muted">Primary provider used when opening an episode</p>
               </div>
               <div id="set-server-select" style="min-width:11rem"></div>
             </div>
 
-            <div class="y-set-switches" id="set-switches"></div>
+            <div class="b-set-switches" id="set-switches"></div>
           </section>
 
-          <section class="y-settings-card">
-            <h2>Sync, Cache &amp; Wisp Network</h2>
-            <p class="y-muted">Manage AniList sync, local cache, and resilient Wisp fallback status.</p>
+          <section class="b-settings-card">
+            <h2>Network</h2>
+            <p class="b-muted">Resilient connectivity and local cache.</p>
 
-            <div class="y-wisp-box">
-              <div>
-                <strong>Wisp Fallback Tunnel</strong>
-                <p class="y-muted">
-                  ${wispStatus.enabled ? 'Active · Automatically routes blocked API/image requests over Wisp.' : 'Disabled'}
-                </p>
-                <div class="y-wisp-servers">
-                  ${(wispStatus.servers || []).map((sv) => `
-                    <span class="y-pill ${sv.cooling ? 'y-pill-accent' : 'y-pill-lavender'}">
-                      ${escapeHtml(sv.url.replace(/^wss?:\/\//, '').replace(/\/.*$/, ''))} · ${sv.cooling ? 'Cooling' : 'Ready'}
-                    </span>
-                  `).join('')}
-                </div>
-              </div>
-            </div>
+            <div class="b-set-switches" id="set-network-switches"></div>
 
-            <div class="y-set-actions-row">
-              <span id="set-anilist-btn"></span>
+            <div class="b-set-actions-row">
               <span id="set-clear-cache-btn"></span>
             </div>
           </section>
@@ -2510,47 +2248,6 @@ export async function renderSettingsPage(container, scope) {
       }
     });
 
-    // Theme ConnectedButtons
-    innerScope.mount(ConnectedButtons, container.querySelector('#set-theme-group'), {
-      children: childrenMountSnippet((el, sub) => {
-        [
-          { id: 'light', label: 'Light', icon: ICONS.lightMode },
-          { id: 'dark', label: 'Dark', icon: ICONS.darkMode },
-          { id: 'system', label: 'Auto' }
-        ].forEach((opt) => {
-          const sp = document.createElement('span');
-          el.appendChild(sp);
-          sub.button(sp, {
-            label: opt.label,
-            icon: opt.icon || null,
-            variant: s.theme === opt.id ? 'filled' : 'tonal',
-            size: 'xs',
-            onclick: () => { updateSettings({ theme: opt.id }); render(); }
-          });
-        });
-      })
-    });
-
-    // Density ConnectedButtons
-    innerScope.mount(ConnectedButtons, container.querySelector('#set-density-group'), {
-      children: childrenMountSnippet((el, sub) => {
-        [
-          { val: 0, label: 'Default' },
-          { val: -1, label: 'Compact' },
-          { val: -2, label: 'Dense' }
-        ].forEach((opt) => {
-          const sp = document.createElement('span');
-          el.appendChild(sp);
-          sub.button(sp, {
-            label: opt.label,
-            variant: Number(s.density) === opt.val ? 'filled' : 'tonal',
-            size: 'xs',
-            onclick: () => { updateSettings({ density: opt.val }); render(); }
-          });
-        });
-      })
-    });
-
     innerScope.select(container.querySelector('#set-lang-select'), {
       label: 'Title Language',
       value: s.title_lang,
@@ -2560,6 +2257,16 @@ export async function renderSettingsPage(container, scope) {
         { value: 'native', text: 'Native (日本語)' }
       ],
       onchange: (v) => updateSettings({ title_lang: v })
+    });
+
+    innerScope.select(container.querySelector('#set-maturity-select'), {
+      label: 'Maturity Rating',
+      value: s.maturity_rating,
+      options: MATURITY_LEVELS.map((l) => ({ value: l.value, text: l.label })),
+      onchange: (v) => {
+        updateSettings({ maturity_rating: v });
+        toast(`Maturity filter set to ${MATURITY_LEVELS.find((l) => l.value === v)?.label || v}`);
+      }
     });
 
     innerScope.mount(ConnectedButtons, container.querySelector('#set-audio-group'), {
@@ -2584,23 +2291,23 @@ export async function renderSettingsPage(container, scope) {
       onchange: (v) => updateSettings({ default_server: v })
     });
 
-    // Switches
+    // Playback switches
     const swWrap = container.querySelector('#set-switches');
     [
       { key: 'autoplay', title: 'Autoplay Episodes', sub: 'Start video playback immediately when opening Watch Room' },
       { key: 'autoplay_next', title: 'Auto-Advance Next Episode', sub: 'Automatically jump to the next episode when finished' },
       { key: 'autoskip_intro', title: 'Auto-Skip Intro (OP)', sub: 'Automatically skip opening songs when timestamps exist' },
       { key: 'autoskip_outro', title: 'Auto-Skip Outro (ED)', sub: 'Automatically skip ending credits when timestamps exist' },
-      { key: 'ambient_mode', title: 'Ambient Lavender / Artwork Glow', sub: 'Soft atmospheric glow behind the video player' },
+      { key: 'ambient_mode', title: 'Ambient Artwork Glow', sub: 'Soft atmospheric glow behind the video player' },
       { key: 'hide_spoilers', title: 'Blur Spoiler Comments', sub: 'Require a click to reveal spoiler-tagged episode comments' },
       { key: 'pause_history', title: 'Pause Watch History', sub: 'Stop recording episodes and timestamps to local history' }
     ].forEach((row) => {
       const labelEl = document.createElement('label');
-      labelEl.className = 'y-set-switch-row';
+      labelEl.className = 'b-set-switch-row';
       labelEl.innerHTML = `
         <div>
           <strong>${escapeHtml(row.title)}</strong>
-          <p class="y-muted">${escapeHtml(row.sub)}</p>
+          <p class="b-muted">${escapeHtml(row.sub)}</p>
         </div>
         <span class="sw-slot"></span>
       `;
@@ -2611,12 +2318,28 @@ export async function renderSettingsPage(container, scope) {
       });
     });
 
-    innerScope.button(container.querySelector('#set-anilist-btn'), {
-      label: getUser() ? 'Manage AniList Account' : 'Connect / Import AniList',
-      icon: ICONS.sync,
-      variant: 'filled',
-      size: 'xs',
-      onclick: () => openAniListDialog(render)
+    // Network switches
+    const netWrap = container.querySelector('#set-network-switches');
+    [
+      { key: 'wisp_enabled', title: 'Wisp Fallback', sub: 'Route blocked requests through the Wisp tunnel when a direct fetch fails' }
+    ].forEach((row) => {
+      const labelEl = document.createElement('label');
+      labelEl.className = 'b-set-switch-row';
+      labelEl.innerHTML = `
+        <div>
+          <strong>${escapeHtml(row.title)}</strong>
+          <p class="b-muted">${escapeHtml(row.sub)}</p>
+        </div>
+        <span class="sw-slot"></span>
+      `;
+      netWrap.appendChild(labelEl);
+      innerScope.switchControl(labelEl.querySelector('.sw-slot'), {
+        checked: Boolean(s[row.key]),
+        onchange: (e) => {
+          updateSettings({ [row.key]: e.target.checked });
+          toast(e.target.checked ? 'Wisp fallback enabled' : 'Wisp fallback disabled');
+        }
+      });
     });
 
     innerScope.button(container.querySelector('#set-clear-cache-btn'), {
@@ -2636,21 +2359,21 @@ export async function renderSettingsPage(container, scope) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 9. NOTIFICATIONS & RELEASE ALERTS VIEW
+// 8. NOTIFICATIONS & RELEASE ALERTS VIEW
 // ═══════════════════════════════════════════════════════════════════════════
 export async function renderNotificationsPage(container, scope) {
   setDocTitle('Notifications');
   container.innerHTML = `
-    <div class="y-page y-notifications-page">
-      <header class="y-page-header">
+    <div class="b-page b-notifications-page">
+      <header class="b-page-header">
         <div>
-          <span class="y-eyebrow">Release Feed</span>
+          <span class="b-eyebrow">Release Feed</span>
           <h1>Notifications</h1>
         </div>
         <div id="notif-sched-btn"></div>
       </header>
-      <div id="notif-list" class="y-sched-list">
-        <div class="y-center-loader" id="notif-loader"></div>
+      <div id="notif-list" class="b-sched-list">
+        <div class="b-center-loader" id="notif-loader"></div>
       </div>
     </div>
   `;
@@ -2670,13 +2393,11 @@ export async function renderNotificationsPage(container, scope) {
   ]);
   if (scope.destroyed) return;
 
-  const trackedIds = new Set([
-    ...getWatchlist().map((w) => String(w.anime_id)),
-    ...getHistory().map((h) => String(h.anime_id))
-  ]);
+  // Highlight shows the user has watched before
+  const trackedIds = new Set(getHistory().map((h) => String(h.anime_id)));
 
   const now = Date.now();
-  const recentAired = schedule
+  const recentAired = filterByMaturity(schedule)
     .filter((s) => s.airing_at <= now && now - s.airing_at < 72 * 3600 * 1000)
     .sort((a, b) => b.airing_at - a.airing_at);
 
@@ -2693,11 +2414,12 @@ export async function renderNotificationsPage(container, scope) {
       ep: item.episode || 1,
       when: timeAgo(item.airing_at),
       tracked: trackedIds.has(String(item.id)),
-      isDub: Boolean(item.is_dub)
+      isDub: Boolean(item.is_dub),
+      ratingLabel: maturityLabel(item)
     });
   }
 
-  for (const r of (recent.results || [])) {
+  for (const r of filterByMaturity(recent.results || [])) {
     if (seen.has(String(r.id))) continue;
     seen.add(String(r.id));
     feed.push({
@@ -2707,7 +2429,8 @@ export async function renderNotificationsPage(container, scope) {
       ep: r.ep_num || 1,
       when: r.aired_at ? timeAgo(r.aired_at) : 'Recently',
       tracked: trackedIds.has(String(r.id)),
-      isDub: false
+      isDub: false,
+      ratingLabel: maturityLabel(r)
     });
   }
 
@@ -2719,10 +2442,10 @@ export async function renderNotificationsPage(container, scope) {
 
   if (!feed.length) {
     listEl.innerHTML = `
-      <div class="y-empty-state">
-        <div class="y-empty-icon">${svgIcon(ICONS.notifications, 36)}</div>
+      <div class="b-empty-state">
+        <div class="b-empty-icon">${svgIcon(ICONS.notifications, 36)}</div>
         <h3>All caught up!</h3>
-        <p class="y-muted">Add airing shows to your Library to highlight new episode drops right here.</p>
+        <p class="b-muted">New episode drops from shows you watch will appear here.</p>
       </div>
     `;
     return;
@@ -2730,26 +2453,27 @@ export async function renderNotificationsPage(container, scope) {
 
   feed.slice(0, 20).forEach((n) => {
     const row = document.createElement('article');
-    row.className = 'y-sched-item';
+    row.className = 'b-sched-item';
     row.innerHTML = `
-      <div class="y-sched-time-col">
-        <strong class="y-sched-time">${escapeHtml(n.when)}</strong>
-        <span class="y-sched-countdown aired">${n.tracked ? 'Following' : 'New Drop'}</span>
+      <div class="b-sched-time-col">
+        <strong class="b-sched-time">${escapeHtml(n.when)}</strong>
+        <span class="b-sched-countdown aired">${n.tracked ? 'Following' : 'New Drop'}</span>
       </div>
-      <a href="${escapeHtml(href(`/anime/${n.id}`))}" class="y-sched-poster">
+      <a href="${escapeHtml(href(`/anime/${n.id}`))}" class="b-sched-poster">
         ${n.poster ? `<img src="${escapeHtml(n.poster)}" alt="" loading="lazy" />` : ''}
       </a>
-      <div class="y-sched-main">
-        <a href="${escapeHtml(href(`/watch/${n.id}/${n.ep}`))}" class="y-sched-title">${escapeHtml(n.title)}</a>
-        <div class="y-sched-tags">
-          <span class="y-pill y-pill-lavender">Episode ${escapeHtml(n.ep)}</span>
-          ${n.tracked ? `<span class="y-pill y-pill-saved">In Your List</span>` : ''}
-          <span class="y-pill ${n.isDub ? 'y-pill-accent' : 'y-pill-dark'}">${n.isDub ? 'DUB' : 'SUB'}</span>
+      <div class="b-sched-main">
+        <a href="${escapeHtml(href(`/watch/${n.id}/${n.ep}`))}" class="b-sched-title">${escapeHtml(n.title)}</a>
+        <div class="b-sched-tags">
+          <span class="b-pill b-pill-primary">Episode ${escapeHtml(n.ep)}</span>
+          ${n.tracked ? `<span class="b-pill b-pill-accent">In Your History</span>` : ''}
+          <span class="b-pill ${n.isDub ? 'b-pill-accent' : 'b-pill-dark'}">${n.isDub ? 'DUB' : 'SUB'}</span>
+          ${n.ratingLabel ? `<span class="b-pill b-pill-rating">${escapeHtml(n.ratingLabel)}</span>` : ''}
         </div>
       </div>
-      <div class="y-sched-actions"></div>
+      <div class="b-sched-actions"></div>
     `;
-    scope.button(row.querySelector('.y-sched-actions'), {
+    scope.button(row.querySelector('.b-sched-actions'), {
       label: 'Watch',
       icon: ICONS.play,
       variant: n.tracked ? 'filled' : 'tonal',
@@ -2761,16 +2485,16 @@ export async function renderNotificationsPage(container, scope) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 10. NOT FOUND VIEW
+// 9. NOT FOUND VIEW
 // ═══════════════════════════════════════════════════════════════════════════
 export function renderNotFoundPage(container, scope) {
   setDocTitle('Page Not Found');
   container.innerHTML = `
-    <div class="y-page">
-      <div class="y-empty-state">
-        <div class="y-empty-icon">${svgIcon(ICONS.explore, 40)}</div>
+    <div class="b-page">
+      <div class="b-empty-state">
+        <div class="b-empty-icon">${svgIcon(ICONS.explore, 40)}</div>
         <h1>Lost in another world?</h1>
-        <p class="y-muted">We couldn't find that page on yayaya.</p>
+        <p class="b-muted">We couldn't find that page on b-anime.</p>
         <div id="nf-home" style="margin-top:1rem"></div>
       </div>
     </div>

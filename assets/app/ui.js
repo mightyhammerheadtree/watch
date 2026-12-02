@@ -1,23 +1,17 @@
 /**
- * yayaya — m3svelte.js Component Mounting Toolkit, Reusable Cards & Dialogs
+ * b-anime — m3svelte.js Component Mounting Toolkit, Reusable Cards & Dialogs
  */
 import * as M3 from '../m3svelte.js';
 import { ICONS, svgIcon } from './icons.js';
 import {
-  WATCH_STATUSES,
+  MATURITY_LEVELS,
   getTitle,
   getHistoryEntry,
-  getWatchlistEntry,
-  upsertWatchlist,
-  removeFromWatchlist,
-  getUser,
-  getAniListOAuthUrl,
-  importAniListByUsername,
-  loginWithAniListToken,
-  syncAniListWatchlist,
-  logoutAniList
+  getSettings,
+  maturityLabel,
+  updateSettings
 } from './state.js';
-import { href, navigate } from './router.js';
+import { href, refreshRoute } from './router.js';
 
 export { M3 };
 
@@ -27,15 +21,12 @@ const {
   createRawSnippet,
   Button,
   FAB,
-  Card,
   Chip,
   ConnectedButtons,
   Dialog,
   Divider,
   LinearProgress,
   LoadingIndicator,
-  NavCMLX,
-  NavCMLXItem,
   SelectOutlined,
   Slider,
   Snackbar,
@@ -95,12 +86,12 @@ export function iconOnlySnippet(icon, size = 20) {
 
 export function iconTextSnippet(icon, label, size = 18) {
   return rawSnippet(
-    `<span class="y-btn-inner">${svgIcon(icon, size)}<span>${escapeHtml(label)}</span></span>`
+    `<span class="b-btn-inner">${svgIcon(icon, size)}<span>${escapeHtml(label)}</span></span>`
   );
 }
 
 /**
- *Snippet whose `setup(el)` mounts child m3svelte components inside a
+ * Snippet whose `setup(el)` mounts child m3svelte components inside a
  * `display:contents` container and automatically unmounts them on teardown.
  */
 export function childrenMountSnippet(mountIntoContainer) {
@@ -249,7 +240,7 @@ export function initSnackbar() {
   if (snackbarMounted) return;
   snackbarMounted = true;
   const host = document.createElement('div');
-  host.id = 'yayaya-snackbar-host';
+  host.id = 'b-anime-snackbar-host';
   document.body.appendChild(host);
   mount(Snackbar, { target: host });
 }
@@ -273,24 +264,15 @@ export function createAnimeCardElement(anime, scope, opts = {}) {
   const year = anime?.year || '';
   const epBadge = opts.epBadge || (anime?.ep_num ? `EP ${anime.ep_num}` : (anime?.total_eps ? `${anime.total_eps} eps` : ''));
   const relationBadge = opts.relationBadge || anime?.relation_type || '';
+  const ratingLabel = maturityLabel(anime);
 
   const hist = getHistoryEntry(id);
-  const wl = getWatchlistEntry(id);
   const targetHref = opts.watchDirect
     ? href(`/watch/${id}/${opts.epNum || anime?.ep_num || hist?.ep_num || 1}`)
     : href(`/anime/${id}`);
 
   const cardWrap = document.createElement('article');
-  cardWrap.className = 'y-anime-card';
-
-  const statusLabels = {
-    watching: 'Watching',
-    planning: 'Planned',
-    completed: 'Completed',
-    paused: 'On Hold',
-    dropped: 'Dropped',
-    rewatching: 'Rewatching'
-  };
+  cardWrap.className = 'b-anime-card';
 
   let progressPercent = 0;
   if (opts.progressPercent !== undefined) {
@@ -300,31 +282,31 @@ export function createAnimeCardElement(anime, scope, opts = {}) {
   }
 
   cardWrap.innerHTML = `
-    <a class="y-card-link" href="${escapeHtml(targetHref)}" aria-label="${escapeHtml(title)}">
-      <div class="y-card-poster-wrap">
+    <a class="b-card-link" href="${escapeHtml(targetHref)}" aria-label="${escapeHtml(title)}">
+      <div class="b-card-poster-wrap">
         ${poster
-          ? `<img class="y-card-poster" src="${escapeHtml(poster)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" />`
-          : `<div class="y-card-poster y-card-poster-empty">${svgIcon(ICONS.tv, 32)}</div>`
+          ? `<img class="b-card-poster" src="${escapeHtml(poster)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" />`
+          : `<div class="b-card-poster b-card-poster-empty">${svgIcon(ICONS.tv, 32)}</div>`
         }
-        <div class="y-card-badges-top">
-          ${score > 0 ? `<span class="y-pill y-pill-score">${svgIcon(ICONS.star, 12)} ${(score / 10).toFixed(1)}</span>` : '<span></span>'}
+        <div class="b-card-badges-top">
+          ${score > 0 ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 12)} ${(score / 10).toFixed(1)}</span>` : '<span></span>'}
           ${relationBadge
-            ? `<span class="y-pill y-pill-accent">${escapeHtml(relationBadge)}</span>`
-            : (wl ? `<span class="y-pill y-pill-saved">${escapeHtml(statusLabels[wl.watch_status] || 'Saved')}</span>` : '')
+            ? `<span class="b-pill b-pill-accent">${escapeHtml(relationBadge)}</span>`
+            : (ratingLabel ? `<span class="b-pill b-pill-rating">${escapeHtml(ratingLabel)}</span>` : '')
           }
         </div>
-        <div class="y-card-hover-play">
-          <span class="y-play-orb">${svgIcon(ICONS.play, 26)}</span>
+        <div class="b-card-hover-play">
+          <span class="b-play-orb">${svgIcon(ICONS.play, 26)}</span>
         </div>
-        <div class="y-card-badges-bottom">
-          <span class="y-pill y-pill-dark">${escapeHtml(format)}</span>
-          ${epBadge ? `<span class="y-pill y-pill-lavender">${escapeHtml(epBadge)}</span>` : ''}
+        <div class="b-card-badges-bottom">
+          <span class="b-pill b-pill-dark">${escapeHtml(format)}</span>
+          ${epBadge ? `<span class="b-pill b-pill-primary">${escapeHtml(epBadge)}</span>` : ''}
         </div>
-        ${progressPercent > 0 ? `<div class="y-card-progress"><div class="y-card-progress-fill" style="width:${progressPercent}%"></div></div>` : ''}
+        ${progressPercent > 0 ? `<div class="b-card-progress"><div class="b-card-progress-fill" style="width:${progressPercent}%"></div></div>` : ''}
       </div>
-      <div class="y-card-meta">
-        <h3 class="y-card-title" title="${escapeHtml(title)}">${escapeHtml(title)}</h3>
-        <p class="y-card-sub">
+      <div class="b-card-meta">
+        <h3 class="b-card-title" title="${escapeHtml(title)}">${escapeHtml(title)}</h3>
+        <p class="b-card-sub">
           ${opts.subtitle
             ? escapeHtml(opts.subtitle)
             : [year, anime?.status === 'RELEASING' ? 'Airing' : (anime?.status === 'NOT_YET_RELEASED' ? 'Upcoming' : 'Finished')].filter(Boolean).join(' · ')
@@ -332,26 +314,13 @@ export function createAnimeCardElement(anime, scope, opts = {}) {
         </p>
       </div>
     </a>
-    <button type="button" class="y-card-quick-bm" title="${wl ? 'Edit in Library' : 'Add to Library'}" aria-label="Save to Library">
-      ${svgIcon(wl ? ICONS.bookmarkCheck : ICONS.bookmarkAdd, 18)}
-    </button>
   `;
 
-  const img = cardWrap.querySelector('.y-card-poster');
+  const img = cardWrap.querySelector('.b-card-poster');
   if (img && img.tagName === 'IMG') {
     if (img.complete) img.classList.add('is-loaded');
     else img.addEventListener('load', () => img.classList.add('is-loaded'), { once: true });
   }
-
-  const bmBtn = cardWrap.querySelector('.y-card-quick-bm');
-  bmBtn?.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    openWatchlistDialog(anime, () => {
-      const updated = getWatchlistEntry(id);
-      bmBtn.innerHTML = svgIcon(updated ? ICONS.bookmarkCheck : ICONS.bookmarkAdd, 18);
-    });
-  });
 
   return cardWrap;
 }
@@ -379,13 +348,13 @@ export function openM3Dialog({ headline, icon = null, renderBody, renderButtons,
       if (e.newState === 'closed') closeDialog();
     },
     children: createRawSnippet(() => ({
-      render: () => `<div class="y-dialog-body"></div>`,
+      render: () => `<div class="b-dialog-body"></div>`,
       setup: (el) => {
         renderBody?.(el, scope, closeDialog);
       }
     })),
     buttons: createRawSnippet(() => ({
-      render: () => `<div class="y-dialog-actions"></div>`,
+      render: () => `<div class="b-dialog-actions"></div>`,
       setup: (el) => {
         renderButtons?.(el, scope, closeDialog);
       }
@@ -395,279 +364,43 @@ export function openM3Dialog({ headline, icon = null, renderBody, renderButtons,
   return closeDialog;
 }
 
-// ───────── Watchlist / Library Editor Dialog ─────────
-export function openWatchlistDialog(anime, onSaved) {
-  const animeId = String(anime?.id || anime?.anime_id || '');
-  const existing = getWatchlistEntry(animeId);
-  const title = getTitle(anime?.anime_info || anime);
-  const maxEps = Number(anime?.total_eps || anime?.anime_info?.episodes || 0);
-
-  let statusVal = existing?.watch_status || 'watching';
-  let scoreVal = Number(existing?.score || 0);
-  let progressVal = Number(existing?.progress || 0);
-  let notesVal = existing?.notes || '';
+// ───────── Maturity Rating Picker Dialog ─────────
+export function openMaturityDialog(onChanged) {
+  const current = getSettings().maturity_rating;
 
   openM3Dialog({
-    headline: existing ? 'Edit in Library' : 'Add to Library',
-    icon: ICONS.bookmark,
-    renderBody: (bodyEl, scope) => {
-      bodyEl.innerHTML = `
-        <p class="y-dialog-subtitle">${escapeHtml(title)}</p>
-        <div class="y-form-stack">
-          <div id="wl-status-slot"></div>
-          <div class="y-slider-field">
-            <div class="y-slider-head">
-              <span>Score</span>
-              <strong id="wl-score-readout">${scoreVal > 0 ? `${scoreVal} / 10` : 'Unscored'}</strong>
-            </div>
-            <div id="wl-score-slot"></div>
-          </div>
-          <div id="wl-progress-slot"></div>
-          <div id="wl-notes-slot"></div>
-        </div>
-      `;
-
-      scope.select(bodyEl.querySelector('#wl-status-slot'), {
-        label: 'Watch Status',
-        value: statusVal,
-        options: WATCH_STATUSES.map((s) => ({ value: s.value, text: s.label })),
-        onchange: (val) => {
-          statusVal = val;
-          if (val === 'completed' && maxEps > 0 && progressVal < maxEps) {
-            progressVal = maxEps;
-            const inp = bodyEl.querySelector('#wl-progress-slot input');
-            if (inp) inp.value = String(maxEps);
-          }
-        }
-      });
-
-      const scoreReadout = bodyEl.querySelector('#wl-score-readout');
-      scope.mount(Slider, bodyEl.querySelector('#wl-score-slot'), {
-        value: scoreVal,
-        min: 0,
-        max: 10,
-        step: 1,
-        stops: true,
-        oninput: (e) => {
-          scoreVal = Number(e.target.value) || 0;
-          if (scoreReadout) scoreReadout.textContent = scoreVal > 0 ? `${scoreVal} / 10` : 'Unscored';
-        }
-      });
-
-      scope.textField(bodyEl.querySelector('#wl-progress-slot'), {
-        label: maxEps > 0 ? `Episodes Watched (of ${maxEps})` : 'Episodes Watched',
-        value: String(progressVal),
-        type: 'number',
-        oninput: (v) => {
-          progressVal = Math.max(0, parseInt(v || '0', 10) || 0);
-        }
-      });
-
-      scope.textField(bodyEl.querySelector('#wl-notes-slot'), {
-        label: 'Personal Notes',
-        value: notesVal,
-        multiline: true,
-        oninput: (v) => {
-          notesVal = v;
-        }
-      });
-    },
-    renderButtons: (btnEl, scope, close) => {
-      if (existing) {
-        const delSlot = document.createElement('span');
-        delSlot.style.marginRight = 'auto';
-        btnEl.appendChild(delSlot);
-        scope.button(delSlot, {
-          label: 'Remove',
-          icon: ICONS.delete,
-          variant: 'text',
-          onclick: async () => {
-            await removeFromWatchlist(animeId);
-            toast(`Removed "${title}" from library`);
-            onSaved?.();
-            close();
-          }
-        });
-      }
-
-      const cancelSlot = document.createElement('span');
-      const saveSlot = document.createElement('span');
-      btnEl.append(cancelSlot, saveSlot);
-
-      scope.button(cancelSlot, {
-        label: 'Cancel',
-        variant: 'text',
-        onclick: () => close()
-      });
-
-      scope.button(saveSlot, {
-        label: 'Save',
-        icon: ICONS.check,
-        variant: 'filled',
-        onclick: async () => {
-          await upsertWatchlist(anime?.anime_info || anime, {
-            watch_status: statusVal,
-            score: scoreVal,
-            progress: progressVal,
-            notes: notesVal
-          });
-          toast(`Saved "${title}" to library`, {
-            Library: () => navigate('/watchlist')
-          });
-          onSaved?.();
-          close();
-        }
-      });
-    }
-  });
-}
-
-// ───────── AniList Sync & Import Dialog ─────────
-export function openAniListDialog(onUpdated) {
-  const user = getUser();
-
-  openM3Dialog({
-    headline: user ? 'AniList Sync' : 'Connect or Import AniList',
-    icon: ICONS.sync,
+    headline: 'Maturity Rating',
+    icon: ICONS.shield,
     renderBody: (bodyEl, scope, close) => {
-      if (user) {
-        bodyEl.innerHTML = `
-          <div class="y-account-banner">
-            ${user.avatar ? `<img src="${escapeHtml(user.avatar)}" alt="" class="y-account-avatar" />` : `<div class="y-account-avatar y-avatar-fallback">${svgIcon(ICONS.person, 24)}</div>`}
-            <div>
-              <strong>${escapeHtml(user.display_name || user.username)}</strong>
-              <p class="y-muted">Connected to AniList · Auto-sync enabled</p>
-            </div>
-          </div>
-          <div id="al-sync-now" style="margin-top:1rem"></div>
-        `;
-        scope.button(bodyEl.querySelector('#al-sync-now'), {
-          label: 'Pull Latest Watchlist from AniList',
-          icon: ICONS.sync,
-          variant: 'tonal',
-          onclick: async () => {
-            try {
-              const count = await syncAniListWatchlist();
-              toast(`Synced ${count} anime from AniList!`);
-              onUpdated?.();
-              close();
-            } catch (err) {
-              toast(err.message || 'Sync failed');
-            }
-          }
-        });
-        return;
-      }
-
-      let usernameVal = '';
-      let tokenVal = '';
-
       bodyEl.innerHTML = `
-        <div class="y-form-stack">
-          <p class="y-muted" style="margin:0">
-            Import any public AniList library instantly by username, or connect with AniList OAuth for two-way live sync.
-          </p>
-          <div class="y-inline-row">
-            <div id="al-user-input" style="flex:1"></div>
-            <div id="al-user-btn"></div>
-          </div>
-          <div id="al-divider"></div>
-          <div id="al-oauth-btn"></div>
-          <details class="y-details">
-            <summary>Have an AniList access token?</summary>
-            <div class="y-inline-row" style="margin-top:0.75rem">
-              <div id="al-token-input" style="flex:1"></div>
-              <div id="al-token-btn"></div>
-            </div>
-          </details>
-        </div>
+        <p class="b-muted" style="margin:0 0 1rem">
+          Only show titles rated at or below this level. Titles above it are hidden from shelves, search, and schedules.
+        </p>
+        <div id="mat-options"></div>
       `;
-
-      const doImport = async () => {
-        if (!usernameVal.trim()) return toast('Enter an AniList username first');
-        try {
-          toast('Importing from AniList…');
-          const count = await importAniListByUsername(usernameVal);
-          toast(`Imported ${count} anime from ${usernameVal}!`);
-          onUpdated?.();
-          close();
-        } catch (err) {
-          toast(err.message || 'Could not import AniList user');
-        }
-      };
-
-      scope.textField(bodyEl.querySelector('#al-user-input'), {
-        label: 'AniList Username',
-        value: '',
-        leadingIcon: ICONS.person,
-        enter: doImport,
-        oninput: (v) => { usernameVal = v; }
-      });
-
-      scope.button(bodyEl.querySelector('#al-user-btn'), {
-        label: 'Import',
-        variant: 'tonal',
-        onclick: doImport
-      });
-
-      scope.divider(bodyEl.querySelector('#al-divider'));
-
-      scope.button(bodyEl.querySelector('#al-oauth-btn'), {
-        label: 'Sign in with AniList OAuth',
-        icon: ICONS.openInNew,
-        variant: 'filled',
-        href: getAniListOAuthUrl()
-      });
-
-      const doTokenLogin = async () => {
-        if (!tokenVal.trim()) return toast('Paste your access token');
-        try {
-          const u = await loginWithAniListToken(tokenVal);
-          toast(`Welcome, ${u.display_name}!`);
-          onUpdated?.();
-          close();
-        } catch (err) {
-          toast(err.message || 'Token login failed');
-        }
-      };
-
-      scope.textField(bodyEl.querySelector('#al-token-input'), {
-        label: 'Paste Access Token',
-        value: '',
-        enter: doTokenLogin,
-        oninput: (v) => { tokenVal = v; }
-      });
-
-      scope.button(bodyEl.querySelector('#al-token-btn'), {
-        label: 'Connect',
-        variant: 'outlined',
-        onclick: doTokenLogin
+      scope.mount(ConnectedButtons, bodyEl.querySelector('#mat-options'), {
+        children: childrenMountSnippet((el, sub) => {
+          MATURITY_LEVELS.forEach((lvl) => {
+            const sp = document.createElement('span');
+            el.appendChild(sp);
+            sub.button(sp, {
+              label: lvl.label,
+              variant: current === lvl.value ? 'filled' : 'tonal',
+              size: 's',
+              onclick: () => {
+                updateSettings({ maturity_rating: lvl.value });
+                toast(`Maturity filter set to ${lvl.label}`);
+                onChanged?.();
+                close();
+                refreshRoute();
+              }
+            });
+          });
+        })
       });
     },
     renderButtons: (btnEl, scope, close) => {
-      if (user) {
-        const outSlot = document.createElement('span');
-        outSlot.style.marginRight = 'auto';
-        btnEl.appendChild(outSlot);
-        scope.button(outSlot, {
-          label: 'Sign Out',
-          icon: ICONS.logout,
-          variant: 'text',
-          onclick: () => {
-            logoutAniList();
-            toast('Signed out of AniList');
-            onUpdated?.();
-            close();
-          }
-        });
-      }
-      const closeSlot = document.createElement('span');
-      btnEl.appendChild(closeSlot);
-      scope.button(closeSlot, {
-        label: 'Close',
-        variant: 'text',
-        onclick: () => close()
-      });
+      scope.button(btnEl, { label: 'Close', variant: 'text', onclick: close });
     }
   });
 }

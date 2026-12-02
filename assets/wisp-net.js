@@ -1,5 +1,5 @@
 // =====================================================================
-// WispNet (v2.10) — WISP-ONLY fallback network for yayaya.
+// WispNet (v2.10) — WISP-ONLY fallback network for b-anime.
 // =====================================================================
 // Replicates the proven nanoweb/chemical.js stack exactly:
 //   window.BareMux (assets/baremux/index.js)  -> BareMuxConnection
@@ -7,22 +7,21 @@
 //   assets/libcurl/index.mjs                  -> LibcurlClient (default)
 //   assets/epoxy/index.mjs                    -> Epoxy (optional)
 // Requests go through `BareClient.fetch()` over wisp TCP/WebSocket streams
-// (MercuryWorkshop wisp-protocol).
+// (MercuryWorkshop wisp-protocol v2).
 //
 // Fallback chain policy: normal fetch() FIRST; wisp ONLY when the first
 // fetch fails at the network/CORS level. No third-party CORS relay
-// services are used — only wisp servers:
-//   1. wss://truffled.lol/wisp/          (primary)
-//   2. wss://wisp.mercurywork.shop/wisp/ (secondary, mercuryworkshop)
+// services are used — only the wisp server:
+//   wss://anura.pro/  (Mercury Workshop Wisp v2 server, root path)
 //
-// Resilience: each server runs in its OWN SharedWorker (isolated identity),
-// so a dead connection on one server never poisons the other. When a
-// transport-level failure happens (wisp socket closed / MuxTaskEnded /
-// broken pipe / request timeout), the transport is torn down and rebuilt
-// on a FRESH SharedWorker once, before the server is marked failed.
+// Resilience: when a transport-level failure happens (wisp socket closed /
+// MuxTaskEnded / broken pipe / request timeout), the transport is torn
+// down and rebuilt on a FRESH SharedWorker once, before the server is
+// marked failed (cooldown).
 //
-// Overrides: localStorage '@yayaya/wisp' or ?wisp=<url> pins a single
-// server. config/wisp.js holds the defaults.
+// Overrides: localStorage '@b-anime/wisp' or ?wisp=<url> pins a single
+// server. config/wisp.js holds the defaults. The Settings > Network
+// toggle flips WispNet.config.enabled at runtime.
 // =====================================================================
 (function () {
   'use strict';
@@ -30,8 +29,7 @@
   if (window.WispNet) return; // don't double-install
 
   const DEFAULT_SERVERS = [
-    'wss://truffled.lol/wisp/',
-    'wss://wisp.mercurywork.shop/wisp/'
+    'wss://anura.pro/'
   ];
 
   const CFG = Object.assign({
@@ -53,7 +51,7 @@
 
   // Runtime overrides: localStorage pin first, then URL param.
   try {
-    const saved = localStorage.getItem('@yayaya/wisp') || localStorage.getItem('@animetsu/wisp');
+    const saved = localStorage.getItem('@b-anime/wisp') || localStorage.getItem('@yayaya/wisp') || localStorage.getItem('@animetsu/wisp');
     if (saved && /^wss?:\/\//i.test(saved)) CFG.wispServers = [saved];
     const qp = new URLSearchParams(window.location.search || '').get('wisp');
     if (qp && /^wss?:\/\//i.test(qp)) CFG.wispServers = [qp];

@@ -1,5 +1,5 @@
 /**
- * yayaya — Client-Side Multi-Source Data, Metadata, Schedule, Community & Stream Engine
+ * b-anime — Client-Side Multi-Source Data, Metadata, Schedule, Community & Stream Engine
  *
  * Sources:
  *  - Metadata, Search, Browse, Franchise & Recommendations: Kitsu JSON:API (CORS-open, key-less)
@@ -116,7 +116,7 @@ function safeStorageSet(storage, key, value) {
       const evict = [];
       for (let i = 0; i < storage.length; i++) {
         const k = storage.key(i);
-        if (k && k.startsWith('yayaya_cache_')) evict.push(k);
+        if (k && k.startsWith('b-anime_cache_')) evict.push(k);
       }
       for (let i = 0; i < Math.min(evict.length, 30); i++) {
         storage.removeItem(evict[i]);
@@ -179,7 +179,7 @@ export function clearEngineCache() {
       const keys = [];
       for (let i = 0; i < store.length; i++) {
         const k = store.key(i);
-        if (k && (k.startsWith('yayaya_cache_') || k.startsWith('yayaya_logo_') || k.startsWith('animetsu_info_') || k.startsWith('animetsu_eps_') || k.startsWith('animetsu_home_'))) {
+        if (k && (k.startsWith('b-anime_cache_') || k.startsWith('b-anime_logo_') || k.startsWith('animetsu_info_') || k.startsWith('animetsu_eps_') || k.startsWith('animetsu_home_'))) {
           keys.push(k);
         }
       }
@@ -245,7 +245,8 @@ function mapKitsuAnime(malId, node) {
     start_date: a.startDate || '',
     end_date: a.endDate || '',
     age_rating: a.ageRating || '',
-    is_adult: /18\+/i.test(String(a.ageRating || ''))
+    age_rating_guide: a.ageRatingGuide || '',
+    is_adult: /18/.test(String(a.ageRatingGuide || '')) || /^(R18|RX)$/i.test(String(a.ageRating || ''))
   };
 }
 
@@ -452,7 +453,7 @@ export async function getAnimeLogo(animeId) {
   if (memCache.has(memKey)) return memCache.get(memKey);
 
   try {
-    const local = localStorage.getItem(`yayaya_logo_${numId}`) || localStorage.getItem(`animetsu_logo_${numId}`);
+    const local = localStorage.getItem(`b-anime_logo_${numId}`) || localStorage.getItem(`animetsu_logo_${numId}`);
     if (local && !local.endsWith('.jpg') && !local.includes('/icons/')) {
       memCache.set(memKey, local);
       return local;
@@ -472,7 +473,7 @@ export async function getAnimeLogo(animeId) {
         const tmdbLogo = await fetchTmdbLogo(tmdbId, isMovie);
         if (tmdbLogo) {
           memCache.set(memKey, tmdbLogo);
-          try { localStorage.setItem(`yayaya_logo_${numId}`, tmdbLogo); } catch {}
+          try { localStorage.setItem(`b-anime_logo_${numId}`, tmdbLogo); } catch {}
           return tmdbLogo;
         }
       }
@@ -485,7 +486,7 @@ export async function getAnimeLogo(animeId) {
       );
       if (cleanLogo?.url) {
         memCache.set(memKey, cleanLogo.url);
-        try { localStorage.setItem(`yayaya_logo_${numId}`, cleanLogo.url); } catch {}
+        try { localStorage.setItem(`b-anime_logo_${numId}`, cleanLogo.url); } catch {}
         return cleanLogo.url;
       }
     }
@@ -506,7 +507,7 @@ async function attachClearLogos(list, count = 8) {
 
 // ───────── Home, Recent, Search & Browse ─────────
 export async function getHome() {
-  const CACHE_KEY = 'yayaya_cache_home_v1';
+  const CACHE_KEY = 'b-anime_cache_home_v1';
   const TTL = 30 * 60 * 1000;
 
   const fresh = getCached(CACHE_KEY, 'local');
@@ -547,7 +548,7 @@ export async function getHome() {
 
 export async function getRecent(page = 1, perPage = 12) {
   const safePer = Math.min(Math.max(Number(perPage) || 12, 1), 20);
-  const cacheKey = `yayaya_cache_recent_${page}_${safePer}`;
+  const cacheKey = `b-anime_cache_recent_${page}_${safePer}`;
   const cached = getCached(cacheKey, 'session');
   if (cached?.results?.length) return cached;
 
@@ -608,7 +609,7 @@ export async function searchAnime(params = {}) {
     : String(params.genres || '').split(',').map((g) => g.trim()).filter(Boolean);
 
   const keyObj = { page, perPage, query, sortRaw, format, season, year, status, genres };
-  const cacheKey = `yayaya_cache_search_${JSON.stringify(keyObj)}`;
+  const cacheKey = `b-anime_cache_search_${JSON.stringify(keyObj)}`;
   const cached = getCached(cacheKey, 'session');
   if (cached?.results) return cached;
 
@@ -807,7 +808,7 @@ async function fetchKitsuFranchise(anNode, selfMalId) {
 
 export async function getAnimeInfo(animeId) {
   if (!/^\d+$/.test(String(animeId || ''))) return null;
-  const cacheKey = `yayaya_cache_info_${animeId}`;
+  const cacheKey = `b-anime_cache_info_${animeId}`;
   const cached = getCached(cacheKey, 'local');
   if (cached?.id) return cached;
 
@@ -897,7 +898,7 @@ export async function getAnimeInfo(animeId) {
 // ───────── Episodes ─────────
 export async function getAnimeEpisodes(animeId) {
   if (!/^\d+$/.test(String(animeId || ''))) return [];
-  const cacheKey = `yayaya_cache_eps_${animeId}`;
+  const cacheKey = `b-anime_cache_eps_${animeId}`;
   const cached = getCached(cacheKey, 'local');
   if (Array.isArray(cached) && cached.length) return cached;
 
@@ -914,7 +915,7 @@ export async function getAnimeEpisodes(animeId) {
       if (rAni.status === 'ok' && rAni.json) data = rAni.json;
     }
 
-    const cachedInfo = getStaleCached(`yayaya_cache_info_${animeId}`, 'local');
+    const cachedInfo = getStaleCached(`b-anime_cache_info_${animeId}`, 'local');
     const defaultImg = cachedInfo?.banner || cachedInfo?.poster || '';
 
     if (data?.episodes && typeof data.episodes === 'object') {
@@ -975,7 +976,7 @@ export async function getAnimeEpisodes(animeId) {
 
 // ───────── Weekly Airing Schedule (ReAnime + Kitsu Airing Fallback) ─────────
 export async function getSchedule() {
-  const CACHE_KEY = 'yayaya_cache_schedule_v1';
+  const CACHE_KEY = 'b-anime_cache_schedule_v1';
   const cached = getCached(CACHE_KEY, 'local');
   if (Array.isArray(cached) && cached.length) return cached;
 
@@ -1208,15 +1209,15 @@ export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'be
   if (srv === 'animegg') {
     const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
     try {
-      const res = await resilientFetch(`https://api.animetsu.site/watch/animegg/${encodeURIComponent(aniId)}/${track}/animegg-${epNum}`, {}, 8500);
+      const res = await resilientFetch(`https://api.b-anime.site/watch/animegg/${encodeURIComponent(aniId)}/${track}/animegg-${epNum}`, {}, 8500);
       if (res.ok) {
         const data = await res.json();
         if (!data?.error) {
           const proxyWorker = (u) => {
             if (!u) return '';
-            if (u.startsWith('/')) return 'https://api.animetsu.site' + u;
-            if (u.includes('api.animetsu.site/proxy')) return u;
-            return 'https://api.animetsu.site/proxy?url=' + encodeURIComponent(u) + '&ref=' + encodeURIComponent('https://www.animegg.org/');
+            if (u.startsWith('/')) return 'https://api.b-anime.site' + u;
+            if (u.includes('api.b-anime.site/proxy')) return u;
+            return 'https://api.b-anime.site/proxy?url=' + encodeURIComponent(u) + '&ref=' + encodeURIComponent('https://www.animegg.org/');
           };
           let rawStream = data.proxied_stream_url || data.stream_url || (data.streams || []).find((s) => s.type === 'mp4' && s.url)?.url;
           if (rawStream) {
@@ -1264,7 +1265,7 @@ export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'be
     };
   }
 
-  // zoro (with yayaya lavender primary color #d0bcff)
+  // zoro (with b-anime mango orange primary color #ffb74d)
   const malId = await getMalIdFromAnimeId(animeId);
   const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
   const src = malId ? 'mal' : 'anilist';
@@ -1273,7 +1274,7 @@ export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'be
     ok: true,
     server: 'zoro',
     mode: 'iframe',
-    url: `https://zokoanime.video/stream/${src}/${encodeURIComponent(targetId)}/${epNum}/${track}?color=d0bcff`
+    url: `https://zokoanime.video/stream/${src}/${encodeURIComponent(targetId)}/${epNum}/${track}?color=ffb74d`
   };
 }
 
@@ -1301,14 +1302,14 @@ export async function getDownloadLinks(animeId, epNum, lang = 'sub') {
 
 export async function getEpisodeViews(animeId, epNum, readOnly = false) {
   let count = 0;
-  const storageKey = `yayaya_views_${animeId}_${epNum}`;
+  const storageKey = `b-anime_views_${animeId}_${epNum}`;
   try {
     const c = localStorage.getItem(storageKey) || localStorage.getItem(`animetsu_real_views_${animeId}_${epNum}`);
     if (c !== null) count = Number(c) || 0;
   } catch {}
 
   try {
-    const watchUrlSite = `animetsu.site/watch?id=${animeId}&ep=${epNum}`;
+    const watchUrlSite = `b-anime.site/watch?id=${animeId}&ep=${epNum}`;
     const q = readOnly ? 'output=json&nocount=1' : 'output=json';
     const res = await rawFetch(`https://hitscounter.dev/api/hit?${q}&url=${encodeURIComponent(watchUrlSite)}`, {
       signal: AbortSignal.timeout(3500)
@@ -1334,7 +1335,7 @@ const sbHeaders = {
 
 function getLocalReactions() {
   try {
-    return JSON.parse(localStorage.getItem('yayaya_reactions') || localStorage.getItem('animetsu_user_reactions') || '{}');
+    return JSON.parse(localStorage.getItem('b-anime_reactions') || localStorage.getItem('animetsu_user_reactions') || '{}');
   } catch {
     return {};
   }
@@ -1345,7 +1346,7 @@ function setLocalReaction(targetId, rxType) {
     const store = getLocalReactions();
     if (!rxType || rxType === 'none') delete store[String(targetId)];
     else store[String(targetId)] = rxType;
-    localStorage.setItem('yayaya_reactions', JSON.stringify(store));
+    localStorage.setItem('b-anime_reactions', JSON.stringify(store));
   } catch {}
 }
 
@@ -1365,7 +1366,7 @@ export async function getReaction(targetId) {
   }
 }
 
-export async function toggleReaction(targetId, targetType = 'episode', userId = 'usr_yayaya_guest') {
+export async function toggleReaction(targetId, targetType = 'episode', userId = 'usr_banime_guest') {
   const cur = getLocalReactions()[String(targetId)] || 'none';
   const next = cur === 'like' ? 'none' : 'like';
   setLocalReaction(targetId, next);
@@ -1418,7 +1419,7 @@ function mapThreadRow(r, replyCounts = {}) {
 }
 
 export async function getRecentThreads() {
-  const cacheKey = 'yayaya_cache_recent_threads';
+  const cacheKey = 'b-anime_cache_recent_threads';
   const cached = getCached(cacheKey, 'session');
   if (Array.isArray(cached) && cached.length) return cached;
 
@@ -1467,19 +1468,19 @@ export async function getEpisodeThreads(animeId, epNum) {
 }
 
 export async function postThread({ animeId, epNum, text, gif = '', spoiler = false, parentId = null, user = null }) {
-  const lastPost = parseInt(localStorage.getItem('yayaya_last_post_ts') || '0', 10);
+  const lastPost = parseInt(localStorage.getItem('b-anime_last_post_ts') || '0', 10);
   if (Date.now() - lastPost < 10000) {
     const wait = Math.ceil((10000 - (Date.now() - lastPost)) / 1000);
     throw new Error(`Please wait ${wait}s before posting again.`);
   }
-  localStorage.setItem('yayaya_last_post_ts', String(Date.now()));
+  localStorage.setItem('b-anime_last_post_ts', String(Date.now()));
 
   const effectiveUser = user?.id
     ? user
     : {
-        id: 'usr_yayaya_' + (localStorage.getItem('yayaya_anon_id') || (() => {
+        id: 'usr_banime_' + (localStorage.getItem('b-anime_anon_id') || (() => {
           const id = Math.random().toString(36).slice(2, 10);
-          try { localStorage.setItem('yayaya_anon_id', id); } catch {}
+          try { localStorage.setItem('b-anime_anon_id', id); } catch {}
           return id;
         })()),
         username: 'Guest',
@@ -1518,7 +1519,7 @@ export async function postThread({ animeId, epNum, text, gif = '', spoiler = fal
     body: JSON.stringify(row)
   });
 
-  memCache.delete('yayaya_cache_recent_threads');
+  memCache.delete('b-anime_cache_recent_threads');
   return {
     id: threadId,
     anime_id: String(animeId),
@@ -1581,7 +1582,7 @@ export async function searchGifs(query = '') {
 }
 
 // Expose global reference for debugging/console inspection
-window.YayayaEngine = {
+window.BAnimeEngine = {
   getHome,
   getRecent,
   searchAnime,

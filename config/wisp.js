@@ -1,21 +1,17 @@
 // Wisp network config (loaded before assets/wisp-net.js).
 // WISP-ONLY fallback: when a normal fetch fails at the network/CORS level
 // (school & public wifi filters, CORS-less hosts), the request is retried
-// through one of these wisp servers (protocol: MercuryWorkshop wisp-protocol,
+// through the wisp server below (protocol: MercuryWorkshop wisp-protocol v2,
 // https://github.com/MercuryWorkshop/wisp-protocol) using the same stack as
 // the nanoweb project: BareMux SharedWorker + LibcurlClient over wisp.
 // No third-party CORS relay/proxy services are used.
 window.WISP_CONFIG = {
-  // Master switch — set false to fully disable wisp fallback.
+  // Master switch — also controllable at runtime via Settings > Network.
   enabled: true,
 
-  // Wisp servers in priority order. The first healthy one is used; a server
-  // that fails gets its own cooldown and the next one takes over. Each
-  // server runs in its own SharedWorker, so one bad connection can't
-  // poison the other.
+  // Wisp server. anura.pro runs a standard Wisp v2 server at the root path.
   wispServers: [
-    'wss://truffled.lol/wisp/',
-    'wss://wisp.mercurywork.shop/wisp/'
+    'wss://anura.pro/'
   ],
 
   // Transport module: 'libcurl' (the nanoweb-proven default) or 'epoxy'.

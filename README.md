@@ -1,128 +1,36 @@
-# Animetsu — Static Frontend Mirror
+# yayaya — Material 3 Lavender Anime Streaming
 
-Complete static snapshot of the animetsu.site frontend (SPA), made
-**location-independent**: it works served from a domain root, a subpath
-(GitHub Pages project sites, parent-folder dev servers), or any static file
-server — no build step, no dependencies, no configuration.
+**yayaya** is a fast, clean, zero-build anime streaming web app built directly on [`m3svelte.js`](https://github.com/mightyhammerheadtree/m3svelte.js) (`m3-svelte` + Svelte 5 runtime) using the default **Material 3 Lavender** design system (`#6750A4` / `#D0BCFF`).
 
-## What's included
+Every file in this repository is pure static HTML, CSS, and unbundled ES modules — no Node build step, no opaque framework monoliths, and completely location-independent so it runs identically at root (`/`) or under any subpath (`/watch/`, GitHub Pages, Cloudflare Pages, Netlify, Nginx, or `python3 -m http.server`).
 
-| File | Purpose |
-|------|---------|
-| `index.html` | App shell (relative asset paths + base auto-detection bootstrap) |
-| `assets/index.js` | Main application bundle (React build, patched for any base path) |
-| `assets/index.css` | Application stylesheet |
-| `assets/client_engine.js` | Client-side data/stream engine ("multi-source engine") |
-| `assets/gang.ttf` | Bundled font |
-| `config/ads.js` | Ad/smartlink configuration — **all ads disabled** (`enabled: false`) |
-| `animetsu-a-white.png`, `favicon.ico`, `apple-touch-icon.png`, `android-chrome-*.png` | Icons/branding |
-| `manifest.json` | PWA manifest (relative `start_url`/`scope`/icons) |
-| `404.html` | Deep-link recovery redirector (GitHub Pages project sites) |
-| `_redirects` | Netlify/Cloudflare Pages SPA fallback rule (`/* -> /index.html 200`) |
-| `fiveserver.config.js` | VS Code "Five Server" extension config (serves this folder as root) |
-| `robots.txt`, `sitemap.xml` | Crawler files (still reference the original domain — see notes) |
+## Architecture
 
-## Works anywhere — hosting matrix
+| Path | Purpose |
+| --- | --- |
+| `index.html` | App shell, Material 3 Lavender theme boot script, Top App Bar, and adaptive layout |
+| `404.html`, `_redirects` | Subpath-aware SPA deep-link fallback (`sessionStorage.yayaya_404_path`) |
+| `assets/m3svelte.js` | Prebuilt `m3-svelte` + Svelte 5 runtime (`Button`, `NavCMLX`, `Dialog`, `Tabs`, `Chip`, `Switch`, `SelectOutlined`, `TextFieldOutlined`, `ConnectedButtons`, `Slider`, `Snackbar`, `LoadingIndicator`, …) |
+| `assets/hls.min.js` | Local `hls.js` runtime lazy-loaded on demand for native `.m3u8` HLS streams |
+| `assets/app/styles.css` | Material 3 Lavender light & dark `--m3c-*` tokens, responsive `NavCMLX` shell, cards, and custom player HUD |
+| `assets/app/icons.js` | Inline 24×24 Material Symbols Iconify definitions for `m3svelte.js` |
+| `assets/app/state.js` | Reactive Settings, Theme/Density controller, Watch History, Library, and AniList OAuth & username import |
+| `assets/app/engine.js` | Client-side metadata (Kitsu + AniZip + TMDB ClearLogos), weekly schedule, multi-server stream resolver (`Bee`, `Cloud`, `ADP`, `Mega`, `Zoro`, `GG`), downloads, views, and Supabase episode threads |
+| `assets/app/router.js` | Location-independent SPA History router with automatic base-path detection |
+| `assets/app/ui.js` | Lifecycle-managed `m3svelte.js` component mounting scope, reusable anime cards, and modal `Dialog`s |
+| `assets/app/player.js` | Native Material 3 HLS/MP4 video player (soft VTT subs, intro/outro skip timeline & auto-skip, quality selector, keyboard shortcuts) + sandboxed iframe controller |
+| `assets/app/pages.js` | Home, Browse & Advanced Filters, Airing Schedule, Anime Details, Watch Room, Library, Watch History, and Settings views |
+| `assets/app/main.js` | Bootstrapper, adaptive `NavCMLX` navigation, instant live search popover, and route dispatcher |
+| `config/wisp.js`, `assets/wisp-net.js` | Automatic Wisp WebSocket fallback tunnel for resilient metadata and artwork loading |
 
-The app detects its own install prefix at runtime (from the module bundle's
-URL), so no matter where the folder is dropped, paths resolve correctly:
+## Running Locally
 
-| Hosting condition | Homepage | Client-side navigation | Deep-link refresh |
-|---|---|---|---|
-| Domain root (Netlify, Cloudflare Pages, Vercel, nginx, custom domain) | ✅ | ✅ | ✅ (via `_redirects` / server rewrite) |
-| GitHub Pages **project site** (`user.github.io/repo/`) | ✅ | ✅ | ✅ (via `404.html` redirector) |
-| GitHub Pages **user site** (`user.github.io/`) | ✅ | ✅ | ✅ (via `404.html` redirector) |
-| Subpath on any static server (`/some/folder/`) | ✅ | ✅ | only if the server falls back to `index.html` |
-| `python -m http.server` / `npx serve` from inside the folder | ✅ | ✅ | refresh on deep URL = plain 404 (server has no SPA fallback — navigate from home instead) |
-| VS Code Five Server with this folder as workspace | ✅ | ✅ | ✅ (with included config) |
-| VS Code Five Server serving a **parent** folder | ✅ (site under `/subfolder/`) | ✅ | same subpath caveat |
+Serve the repository root with any static HTTP server:
 
-How it works:
-
-1. **All document-referenced assets use relative paths** (`assets/index.js`,
-   `manifest.json`, …), so files resolve no matter what prefix the server adds.
-2. A tiny **bootstrap in `index.html`** derives the install prefix from the
-   module bundle URL and exposes it as `window.__ANIMETSU_BASE__`; the bundle's
-   router reads it as its basename, and JS-injected asset URLs use
-   `window.ANIMETSU_ASSET_BASE`.
-3. On hosts without SPA fallback that serve `404.html` for missing routes
-   (GitHub Pages), the included `404.html` **redirector** bounces to the app
-   directory and the bootstrap restores the deep-link route from
-   `sessionStorage`.
-
-## Static hosting setup (optional SPA fallback)
-
-The site runs without any of these — the fallback only improves deep-link
-refreshes on root-hosted deployments.
-
-**Netlify / Cloudflare Pages** — `_redirects` included; drag and drop. Done.
-
-**Vercel** — add `vercel.json`:
-```json
-{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
+```bash
+npx serve -s . -l 3000
+# or
+python3 -m http.server 3000
 ```
 
-**GitHub Pages** — push the folder to a repo and enable Pages. `404.html`
-handles deep links automatically. Done.
-
-**nginx**:
-```nginx
-server {
-  listen 80;
-  root /var/www/animetsu;
-  index index.html;
-  location / { try_files $uri $uri/ /index.html; }
-}
-```
-
-**Apache** — include an `.htaccess` with:
-```apache
-RewriteEngine On
-RewriteBase /
-RewriteRule ^index\.html$ - [L]
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule . /index.html [L]
-```
-
-**Caddy**:
-```
-animetsu.example.com {
-  root * /var/www/animetsu
-  try_files {path} /index.html
-  file_server
-}
-```
-
-## How the site works (architecture notes)
-
-- The React bundle sets its API base from `window.b = location.origin + "/v2"`.
-- However, networking is fully replaced by `window.__animetsu_adapter`
-  (defined in `assets/client_engine.js`). Almost all data endpoints
-  (home, search, browse, schedule, episodes, watchlist, history,
-  notifications, settings) are resolved **client-side** from third-party
-  public sources (AniList GraphQL, Jikan/MAL, TMDB, ani.zip mappings) and
-  crowd-cached in `localStorage`.
-- Video stream resolution happens client-side against the provider endpoints
-  hard-coded in `client_engine.js` (e.g. `api.animetsu.site/watch/...`,
-  `api.aniclover.cc`, `anixo.buzz`, `anshu.screenscape.me`, plus HLS via
-  `hls.js` loaded from jsDelivr).
-- A few engine code paths have same-origin fallbacks (`/api/flix/...`,
-  `/watch/mkissa/...`) used only when third-party sources fail — these will
-  simply 404 on your host and the engine moves on to the next source.
-- `window.p = "https://swiftstream.top/proxy"` is the stream proxy base.
-
-## Notes & customization
-
-- **Ads**: disabled in this package (`config/ads.js` has every `enabled` flag
-  set to `false`). To re-enable, flip the flags back.
-- **Domain references**: `index.html` contains canonical/OG URLs pointing at
-  `animetsu.site`, and `robots.txt`/`sitemap.xml` reference the original
-  domain. Replace occurrences of `animetsu.site` with your own domain if you
-  want them correct for SEO/social previews.
-- **PWA**: `manifest.json` uses relative paths, so installation works on any
-  host and any subpath as-is.
-- **Diagnostics**: if static assets ever fail to load, `index.html` prints a
-  console warning explaining the serving problem.
-- Snapshot taken from the live site; assets are version-stable
-  (`?v=v2_4` / `?v=smart_3m` query strings are ignored by static hosts).
+Then open `http://localhost:3000`.

@@ -1,5 +1,5 @@
 // =====================================================================
-// WispNet (v2.10) — WISP-ONLY fallback network for Animetsu.
+// WispNet (v2.10) — WISP-ONLY fallback network for yayaya.
 // =====================================================================
 // Replicates the proven nanoweb/chemical.js stack exactly:
 //   window.BareMux (assets/baremux/index.js)  -> BareMuxConnection
@@ -21,7 +21,7 @@
 // broken pipe / request timeout), the transport is torn down and rebuilt
 // on a FRESH SharedWorker once, before the server is marked failed.
 //
-// Overrides: localStorage '@animetsu/wisp' or ?wisp=<url> pins a single
+// Overrides: localStorage '@yayaya/wisp' or ?wisp=<url> pins a single
 // server. config/wisp.js holds the defaults.
 // =====================================================================
 (function () {
@@ -53,7 +53,7 @@
 
   // Runtime overrides: localStorage pin first, then URL param.
   try {
-    const saved = localStorage.getItem('@animetsu/wisp');
+    const saved = localStorage.getItem('@yayaya/wisp') || localStorage.getItem('@animetsu/wisp');
     if (saved && /^wss?:\/\//i.test(saved)) CFG.wispServers = [saved];
     const qp = new URLSearchParams(window.location.search || '').get('wisp');
     if (qp && /^wss?:\/\//i.test(qp)) CFG.wispServers = [qp];

@@ -1,13 +1,19 @@
 {
-  "name": "Animetsu",
-  "short_name": "Animetsu",
-  "description": "Stream your favorite anime online in high quality HD with subbed and dubbed episodes on Animetsu.",
+  "name": "yayaya",
+  "short_name": "yayaya",
+  "description": "Stream anime in HD with subbed and dubbed episodes on yayaya — fast, expressive Material 3 interface.",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",
-  "theme_color": "#00000000",
-  "background_color": "#00000000",
+  "theme_color": "#6750A4",
+  "background_color": "#141218",
   "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
     {
       "src": "./android-chrome-512x512.png",
       "sizes": "512x512",

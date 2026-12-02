@@ -1,5 +1,5 @@
 /**
- * yayaya — Material 3 Expressive Video Player (Native HLS/MP4 + Embed Iframe Controller)
+ * b-anime — Material 3 Video Player (Native HLS/MP4 + Embed Iframe Controller)
  */
 import { ICONS, svgIcon } from './icons.js';
 import { createScope, escapeHtml, formatDuration, toast } from './ui.js';
@@ -37,7 +37,7 @@ export function seekActivePlayer(seconds) {
   if (isNaN(sec) || sec < 0) return;
   if (activeSeekFn) {
     activeSeekFn(sec);
-    const el = document.getElementById('yayaya-player-stage');
+    const el = document.getElementById('b-anime-player-stage');
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     toast(`Jumped to ${formatDuration(sec)}`);
   }
@@ -48,11 +48,11 @@ export function renderCommentBodyHtml(rawText) {
   return safe.replace(/\b(\d{1,2}:\d{2}(?::\d{2})?)\b/g, (match) => {
     const sec = parseTimestamp(match);
     if (sec === null) return match;
-    return `<button type="button" class="y-ts-chip" data-seek="${sec}">${match}</button>`;
+    return `<button type="button" class="b-ts-chip" data-seek="${sec}">${match}</button>`;
   });
 }
 
-// Global click delegation for .y-ts-chip timestamps in comments
+// Global click delegation for .b-ts-chip timestamps in comments
 document.addEventListener('click', (e) => {
   const btn = e.target?.closest?.('[data-seek]');
   if (!btn) return;
@@ -83,15 +83,15 @@ export function mountPlayer(container, {
 
   if (!stream || !stream.ok || !stream.url) {
     container.innerHTML = `
-      <div class="y-player-empty">
-        <div class="y-player-empty-icon">${svgIcon(ICONS.warning, 36)}</div>
+      <div class="b-player-empty">
+        <div class="b-player-emptb-icon">${svgIcon(ICONS.warning, 36)}</div>
         <h3>${escapeHtml(stream?.error || 'Stream unavailable on this server')}</h3>
-        <p class="y-muted">Try switching to another server (Cloud, ADP, Mega, or Zoro) or toggling SUB / DUB below.</p>
-        <div id="y-player-fallback-btn" style="margin-top:0.75rem"></div>
+        <p class="b-muted">Try switching to another server (Cloud, ADP, Mega, or Zoro) or toggling SUB / DUB below.</p>
+        <div id="b-player-fallback-btn" style="margin-top:0.75rem"></div>
       </div>
     `;
     if (onStreamError) {
-      scope.button(container.querySelector('#y-player-fallback-btn'), {
+      scope.button(container.querySelector('#b-player-fallback-btn'), {
         label: 'Try Next Server Automatically',
         icon: ICONS.sync,
         variant: 'filled',
@@ -104,10 +104,10 @@ export function mountPlayer(container, {
   // ───────── MODE A: Embed Iframe Player (Cloud / ADP / Mega / Zoro) ─────────
   if (stream.mode === 'iframe') {
     const wrap = document.createElement('div');
-    wrap.className = 'y-iframe-wrap';
+    wrap.className = 'b-iframe-wrap';
 
     const iframe = document.createElement('iframe');
-    iframe.className = 'y-player-iframe';
+    iframe.className = 'b-player-iframe';
     iframe.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'origin';
@@ -216,50 +216,50 @@ export function mountPlayer(container, {
   const subtitles = Array.isArray(stream.subtitles) ? stream.subtitles : [];
 
   const root = document.createElement('div');
-  root.className = 'y-native-player is-ui-visible';
+  root.className = 'b-native-player is-ui-visible';
   root.tabIndex = 0;
 
   root.innerHTML = `
-    <video class="y-video-el" playsinline crossorigin="anonymous" ${poster ? `poster="${escapeHtml(poster)}"` : ''}></video>
-    <div class="y-video-spinner" id="y-vid-spinner"></div>
+    <video class="b-video-el" playsinline crossorigin="anonymous" ${poster ? `poster="${escapeHtml(poster)}"` : ''}></video>
+    <div class="b-video-spinner" id="b-vid-spinner"></div>
 
-    <div class="y-skip-float" id="y-skip-float" hidden></div>
+    <div class="b-skip-float" id="b-skip-float" hidden></div>
 
-    <div class="y-player-hud">
-      <div class="y-timeline-wrap" id="y-timeline">
-        <div class="y-timeline-track">
-          <div class="y-timeline-buf" id="y-tl-buf"></div>
-          <div class="y-timeline-skip" id="y-tl-intro" hidden></div>
-          <div class="y-timeline-skip" id="y-tl-outro" hidden></div>
-          <div class="y-timeline-fill" id="y-tl-fill"></div>
-          <div class="y-timeline-thumb" id="y-tl-thumb"></div>
+    <div class="b-player-hud">
+      <div class="b-timeline-wrap" id="b-timeline">
+        <div class="b-timeline-track">
+          <div class="b-timeline-buf" id="b-tl-buf"></div>
+          <div class="b-timeline-skip" id="b-tl-intro" hidden></div>
+          <div class="b-timeline-skip" id="b-tl-outro" hidden></div>
+          <div class="b-timeline-fill" id="b-tl-fill"></div>
+          <div class="b-timeline-thumb" id="b-tl-thumb"></div>
         </div>
-        <div class="y-timeline-tip" id="y-tl-tip">0:00</div>
+        <div class="b-timeline-tip" id="b-tl-tip">0:00</div>
       </div>
 
-      <div class="y-controls-bar">
-        <div class="y-controls-left">
-          <button type="button" class="y-ctl-btn" id="y-ctl-play" aria-label="Play or Pause">${svgIcon(ICONS.play, 24)}</button>
-          <button type="button" class="y-ctl-btn y-hide-xs" id="y-ctl-rw" title="Back 10s">${svgIcon(ICONS.replay10, 20)}</button>
-          <button type="button" class="y-ctl-btn y-hide-xs" id="y-ctl-ff" title="Forward 10s">${svgIcon(ICONS.forward10, 20)}</button>
-          <div class="y-vol-group">
-            <button type="button" class="y-ctl-btn" id="y-ctl-mute" aria-label="Mute">${svgIcon(ICONS.volumeUp, 20)}</button>
-            <input type="range" class="y-vol-slider y-hide-xs" id="y-ctl-vol" min="0" max="1" step="0.02" value="1" aria-label="Volume" />
+      <div class="b-controls-bar">
+        <div class="b-controls-left">
+          <button type="button" class="b-ctl-btn" id="b-ctl-play" aria-label="Play or Pause">${svgIcon(ICONS.play, 24)}</button>
+          <button type="button" class="b-ctl-btn b-hide-xs" id="b-ctl-rw" title="Back 10s">${svgIcon(ICONS.replay10, 20)}</button>
+          <button type="button" class="b-ctl-btn b-hide-xs" id="b-ctl-ff" title="Forward 10s">${svgIcon(ICONS.forward10, 20)}</button>
+          <div class="b-vol-group">
+            <button type="button" class="b-ctl-btn" id="b-ctl-mute" aria-label="Mute">${svgIcon(ICONS.volumeUp, 20)}</button>
+            <input type="range" class="b-vol-slider b-hide-xs" id="b-ctl-vol" min="0" max="1" step="0.02" value="1" aria-label="Volume" />
           </div>
-          <span class="y-time-label" id="y-time-label">0:00 / 0:00</span>
+          <span class="b-time-label" id="b-time-label">0:00 / 0:00</span>
         </div>
 
-        <div class="y-controls-right">
+        <div class="b-controls-right">
           ${subtitles.length ? `
-            <select class="y-ctl-select" id="y-ctl-subs" title="Subtitles" aria-label="Subtitles">
+            <select class="b-ctl-select" id="b-ctl-subs" title="Subtitles" aria-label="Subtitles">
               <option value="-1">CC Off</option>
               ${subtitles.map((s, idx) => `<option value="${idx}" ${s.default ? 'selected' : ''}>${escapeHtml(s.label)}</option>`).join('')}
             </select>
           ` : ''}
-          <select class="y-ctl-select" id="y-ctl-qual" title="Quality" aria-label="Quality" hidden>
+          <select class="b-ctl-select" id="b-ctl-qual" title="Quality" aria-label="Quality" hidden>
             <option value="-1">Auto</option>
           </select>
-          <select class="y-ctl-select y-hide-xs" id="y-ctl-speed" title="Playback Speed" aria-label="Speed">
+          <select class="b-ctl-select b-hide-xs" id="b-ctl-speed" title="Playback Speed" aria-label="Speed">
             <option value="0.5">0.5×</option>
             <option value="0.75">0.75×</option>
             <option value="1" selected>1×</option>
@@ -267,8 +267,8 @@ export function mountPlayer(container, {
             <option value="1.5">1.5×</option>
             <option value="2">2×</option>
           </select>
-          <button type="button" class="y-ctl-btn y-hide-xs" id="y-ctl-pip" title="Picture in Picture">${svgIcon(ICONS.pip, 20)}</button>
-          <button type="button" class="y-ctl-btn" id="y-ctl-fs" title="Fullscreen">${svgIcon(ICONS.fullscreen, 22)}</button>
+          <button type="button" class="b-ctl-btn b-hide-xs" id="b-ctl-pip" title="Picture in Picture">${svgIcon(ICONS.pip, 20)}</button>
+          <button type="button" class="b-ctl-btn" id="b-ctl-fs" title="Fullscreen">${svgIcon(ICONS.fullscreen, 22)}</button>
         </div>
       </div>
     </div>
@@ -277,7 +277,7 @@ export function mountPlayer(container, {
   container.appendChild(root);
 
   const video = root.querySelector('video');
-  const spinnerSlot = root.querySelector('#y-vid-spinner');
+  const spinnerSlot = root.querySelector('#b-vid-spinner');
   scope.loader(spinnerSlot, 44, true);
 
   // Add subtitle <track> elements
@@ -291,25 +291,25 @@ export function mountPlayer(container, {
     video.appendChild(tr);
   });
 
-  const playBtn = root.querySelector('#y-ctl-play');
-  const rwBtn = root.querySelector('#y-ctl-rw');
-  const ffBtn = root.querySelector('#y-ctl-ff');
-  const muteBtn = root.querySelector('#y-ctl-mute');
-  const volInput = root.querySelector('#y-ctl-vol');
-  const timeLabel = root.querySelector('#y-time-label');
-  const timeline = root.querySelector('#y-timeline');
-  const tlBuf = root.querySelector('#y-tl-buf');
-  const tlFill = root.querySelector('#y-tl-fill');
-  const tlThumb = root.querySelector('#y-tl-thumb');
-  const tlTip = root.querySelector('#y-tl-tip');
-  const tlIntro = root.querySelector('#y-tl-intro');
-  const tlOutro = root.querySelector('#y-tl-outro');
-  const skipFloat = root.querySelector('#y-skip-float');
-  const subsSelect = root.querySelector('#y-ctl-subs');
-  const qualSelect = root.querySelector('#y-ctl-qual');
-  const speedSelect = root.querySelector('#y-ctl-speed');
-  const pipBtn = root.querySelector('#y-ctl-pip');
-  const fsBtn = root.querySelector('#y-ctl-fs');
+  const playBtn = root.querySelector('#b-ctl-play');
+  const rwBtn = root.querySelector('#b-ctl-rw');
+  const ffBtn = root.querySelector('#b-ctl-ff');
+  const muteBtn = root.querySelector('#b-ctl-mute');
+  const volInput = root.querySelector('#b-ctl-vol');
+  const timeLabel = root.querySelector('#b-time-label');
+  const timeline = root.querySelector('#b-timeline');
+  const tlBuf = root.querySelector('#b-tl-buf');
+  const tlFill = root.querySelector('#b-tl-fill');
+  const tlThumb = root.querySelector('#b-tl-thumb');
+  const tlTip = root.querySelector('#b-tl-tip');
+  const tlIntro = root.querySelector('#b-tl-intro');
+  const tlOutro = root.querySelector('#b-tl-outro');
+  const skipFloat = root.querySelector('#b-skip-float');
+  const subsSelect = root.querySelector('#b-ctl-subs');
+  const qualSelect = root.querySelector('#b-ctl-qual');
+  const speedSelect = root.querySelector('#b-ctl-speed');
+  const pipBtn = root.querySelector('#b-ctl-pip');
+  const fsBtn = root.querySelector('#b-ctl-fs');
 
   let hls = null;
   let hideHudTimer = null;

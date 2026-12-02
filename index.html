@@ -1,28 +1,28 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>yayaya — watch anime</title>
+    <title>b-anime — watch anime</title>
     <meta
       name="description"
-      content="Stream subbed and dubbed anime in HD on yayaya — fast, clean, ad-free Material 3 Lavender streaming with multi-server playback and AniList sync."
+      content="Stream subbed and dubbed anime in HD on b-anime — fast, clean, ad-free Material 3 streaming with multi-server playback."
     />
-    <meta name="keywords" content="yayaya, anime streaming, watch anime, subbed anime, dubbed anime, simulcast schedule, anilist sync" />
-    <meta name="theme-color" content="#6750A4" />
-    <meta name="color-scheme" content="dark light" />
+    <meta name="keywords" content="b-anime, anime streaming, watch anime, subbed anime, dubbed anime, simulcast schedule" />
+    <meta name="theme-color" content="#14100C" />
+    <meta name="color-scheme" content="dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="yayaya" />
+    <meta name="apple-mobile-web-app-title" content="b-anime" />
 
     <!-- Open Graph / Social -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="yayaya" />
-    <meta property="og:title" content="yayaya — watch anime" />
-    <meta property="og:description" content="Fast, clean Material 3 Lavender anime streaming with multi-server playback, schedule, and AniList sync." />
+    <meta property="og:site_name" content="b-anime" />
+    <meta property="og:title" content="b-anime — watch anime" />
+    <meta property="og:description" content="Fast, clean Material 3 anime streaming with multi-server playback and schedule." />
     <meta property="og:image" content="./android-chrome-512x512.png" />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="yayaya — watch anime" />
+    <meta name="twitter:title" content="b-anime — watch anime" />
 
     <!-- Icons & Manifest -->
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
@@ -30,51 +30,29 @@
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.json" />
 
-    <!-- Prevent theme flash before ES modules execute -->
-    <script>
-      (function () {
-        try {
-          var raw = localStorage.getItem('yayaya_settings');
-          var s = raw ? JSON.parse(raw) : null;
-          var pref = (s && s.theme) || 'dark';
-          var effective =
-            pref === 'system'
-              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
-                ? 'light'
-                : 'dark'
-              : pref;
-          if (effective === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
-          else document.documentElement.removeAttribute('data-theme');
-          if (s && typeof s.density === 'number') {
-            document.documentElement.style.setProperty('--density', String(s.density));
-          }
-        } catch (e) {}
-      })();
-    </script>
-
     <!-- Styles & Module Preloads -->
     <link rel="stylesheet" href="./assets/app/styles.css" />
     <link rel="modulepreload" href="./assets/m3svelte.js" />
     <link rel="modulepreload" href="./assets/app/main.js" />
   </head>
   <body>
-    <!-- Instant Lavender Boot Splash -->
-    <div id="yayaya-boot" aria-hidden="true">
-      <div class="y-boot-inner">
+    <!-- Instant Boot Splash -->
+    <div id="b-anime-boot" aria-hidden="true">
+      <div class="b-boot-inner">
         <img src="./favicon.svg" alt="" width="48" height="48" />
-        <span>yayaya</span>
+        <span>b-anime</span>
       </div>
     </div>
 
     <!-- Top App Bar -->
-    <header class="y-topbar">
-      <a href="./" class="y-brand" id="top-brand-link" aria-label="yayaya home">
+    <header class="b-topbar">
+      <a href="./" class="b-brand" id="top-brand-link" aria-label="b-anime home">
         <img src="./favicon.svg" alt="" width="32" height="32" />
-        <span>ya<span class="y-brand-accent">yaya</span></span>
+        <span>b-<span class="b-brand-accent">anime</span></span>
       </a>
 
-      <div class="y-top-search-wrap" id="top-search-wrap">
-        <div class="y-top-search-pill">
+      <div class="b-top-search-wrap" id="top-search-wrap">
+        <div class="b-top-search-pill">
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5A6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5S14 7.01 14 9.5S11.99 14 9.5 14"/>
           </svg>
@@ -85,26 +63,25 @@
             autocomplete="off"
             aria-label="Search anime"
           />
-          <button type="button" id="top-search-clear" class="y-search-clear" hidden aria-label="Clear search">
+          <button type="button" id="top-search-clear" class="b-search-clear" hidden aria-label="Clear search">
             <svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41L17.59 5L12 10.59L6.41 5L5 6.41L10.59 12L5 17.59L6.41 19L12 13.41L17.59 19L19 17.59L13.41 12z"/></svg>
           </button>
-          <kbd class="y-kbd-hint">/</kbd>
+          <kbd class="b-kbd-hint">/</kbd>
         </div>
-        <div id="top-search-dropdown" class="y-qsearch-dropdown" hidden></div>
+        <div id="top-search-dropdown" class="b-qsearch-dropdown" hidden></div>
       </div>
 
-      <div class="y-top-actions">
-        <span id="top-random-slot" class="y-hide-xs"></span>
+      <div class="b-top-actions">
+        <span id="top-random-slot" class="b-hide-xs"></span>
         <span id="top-notif-slot"></span>
-        <span id="top-account-slot"></span>
-        <label id="top-theme-switch" class="y-theme-switch-label" title="Toggle Light / Dark Lavender"></label>
+        <span id="top-maturity-slot"></span>
       </div>
     </header>
 
     <!-- Adaptive M3 Shell: NavCMLX Rail/Drawer/Bar + Main View -->
-    <div class="y-shell" id="yayaya-shell">
-      <aside class="y-shell-nav" id="yayaya-nav" aria-label="Primary navigation"></aside>
-      <main class="y-shell-main" id="yayaya-view"></main>
+    <div class="b-shell" id="b-anime-shell">
+      <aside class="b-shell-nav" id="b-anime-nav" aria-label="Primary navigation"></aside>
+      <main class="b-shell-main" id="b-anime-view"></main>
     </div>
 
     <!-- Optional Wisp Network Fallback & Ads Config -->
@@ -112,7 +89,7 @@
     <script src="./assets/wisp-net.js"></script>
     <script src="./config/ads.js"></script>
 
-    <!-- yayaya Native ES Module App -->
+    <!-- b-anime Native ES Module App -->
     <script type="module" src="./assets/app/main.js"></script>
   </body>
 </html>

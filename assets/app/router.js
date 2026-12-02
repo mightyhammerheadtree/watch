@@ -1,5 +1,5 @@
 /**
- * yayaya — Location-Independent SPA Router
+ * b-anime — Location-Independent SPA Router
  * Works seamlessly at domain root (/), GitHub Pages subpaths (/watch/), or any subfolder.
  */
 
@@ -11,12 +11,15 @@ try {
   if (m && m[1]) basePath = m[1];
 } catch {}
 
-window.__YAYAYA_BASE__ = basePath;
+window.__BANIME_BASE__ = basePath;
 
 // Recover GitHub Pages 404 deep-link redirect if present
 try {
-  const saved = sessionStorage.getItem('yayaya_404_path') || sessionStorage.getItem('animetsu_404_path');
+  const saved = sessionStorage.getItem('b-anime_404_path')
+    || sessionStorage.getItem('yayaya_404_path')
+    || sessionStorage.getItem('animetsu_404_path');
   if (saved) {
+    sessionStorage.removeItem('b-anime_404_path');
     sessionStorage.removeItem('yayaya_404_path');
     sessionStorage.removeItem('animetsu_404_path');
     const prefixed = basePath + '/';
@@ -82,9 +85,6 @@ export function parseRoute() {
       path: `/watch/${segs[1]}/${ep}`
     };
   }
-  if (segs[0] === 'watchlist' || segs[0] === 'library' || segs[0] === 'me') {
-    return { name: 'watchlist', params: {}, query, path: '/watchlist' };
-  }
   if (segs[0] === 'history') {
     return { name: 'history', params: {}, query, path: '/history' };
   }
@@ -110,6 +110,11 @@ function notifyRoute() {
   for (const fn of routeListeners) {
     try { fn(route); } catch (e) { console.error('[router]', e); }
   }
+}
+
+/** Re-render the current route in place (e.g. after a settings change). */
+export function refreshRoute() {
+  notifyRoute();
 }
 
 export function navigate(routePath, { replace = false, scrollTop = true } = {}) {

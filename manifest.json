@@ -1,12 +1,12 @@
 {
-  "name": "yayaya",
-  "short_name": "yayaya",
-  "description": "Stream anime in HD with subbed and dubbed episodes on yayaya — fast, expressive Material 3 interface.",
+  "name": "b-anime",
+  "short_name": "b-anime",
+  "description": "Stream anime in HD with subbed and dubbed episodes on b-anime — fast, clean Material 3 interface.",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",
-  "theme_color": "#6750A4",
-  "background_color": "#141218",
+  "theme_color": "#14100C",
+  "background_color": "#14100C",
   "icons": [
     {
       "src": "./favicon.svg",

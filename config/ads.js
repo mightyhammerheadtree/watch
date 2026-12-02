@@ -1,5 +1,5 @@
 /**
- * yayaya central ad configuration — all ads disabled by default.
+ * b-anime central ad configuration — all ads disabled by default.
  */
 (function (root) {
   const ADS_CONFIG = {
@@ -12,5 +12,5 @@
     getServerAdUrl() { return null; },
     getDownloadAdUrl() { return null; }
   };
-  root.__YAYAYA_ADS_CONFIG__ = ADS_CONFIG;
+  root.__BANIME_ADS_CONFIG__ = ADS_CONFIG;
 })(typeof window !== 'undefined' ? window : globalThis);

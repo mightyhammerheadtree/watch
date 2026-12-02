@@ -30,6 +30,7 @@ import {
   getRecentThreads,
   getSchedule,
   getServers,
+  hydrateRatings,
   postThread,
   resolveStream,
   searchAnime,
@@ -60,6 +61,38 @@ const { ConnectedButtons } = M3;
 
 function setDocTitle(sub) {
   document.title = sub ? `${sub} · b-anime` : 'b-anime — watch anime';
+}
+
+// Patch rating badges in place once accurate Jikan TV/MPAA ratings load.
+// Cards render instantly with Kitsu-guide fallbacks; this upgrades them.
+function hydrateRatingBadges(container) {
+  const pills = [...container.querySelectorAll('[data-rating-pill]')];
+  if (!pills.length) return;
+  // Titles whose Kitsu guide is already a full MAL rating ("PG-13 - Teens 13
+  // or older") are accurate on their own — only upgrade the rough ones.
+  const ids = [...new Set(
+    pills
+      .filter((p) => p.dataset.ratingExact !== '1' && p.dataset.malId)
+      .map((p) => p.dataset.malId)
+  )];
+  if (!ids.length) return;
+
+  const apply = (id, rec) => {
+    if (!rec?.label) return;
+    container.querySelectorAll(`[data-rating-pill][data-mal-id="${CSS.escape(id)}"]`).forEach((pill) => {
+      if (!pill.isConnected) return;
+      const labelEl = pill.querySelector('[data-rating-label]');
+      if (labelEl) labelEl.textContent = rec.label;
+      if (rec.level > 0) pill.hidden = false;
+      pill.dataset.ratingExact = '1';
+    });
+  };
+
+  try {
+    hydrateRatings(ids, apply);
+  } catch {
+    // Offline / rate-limited: the fallback labels stay as they are.
+  }
 }
 
 function openTrailerDialog(anime) {
@@ -239,12 +272,12 @@ export async function renderHomePage(container, scope) {
     cwScope?.destroy();
   });
 
-  // Fetch Home + Recent + Community in parallel
-  const [homeData, recentData, recentThreads] = await Promise.all([
-    getHome(),
-    getRecent(1, 12),
-    getRecentThreads()
-  ]);
+  // Kick the slower secondary requests off immediately, but never block the
+  // hero/shelves on them — they fill in as soon as their data lands.
+  const recentPromise = getRecent(1, 12).catch(() => null);
+  const threadsPromise = getRecentThreads().catch(() => []);
+
+  const homeData = await getHome();
   if (scope.destroyed) return;
 
   // 1. Hero Spotlight Carousel
@@ -280,7 +313,7 @@ export async function renderHomePage(container, scope) {
           <span class="b-pill b-pill-dark">${escapeHtml(item.format || 'TV')}</span>
           ${item.year ? `<span class="b-pill b-pill-dark">${escapeHtml(item.year)}</span>` : ''}
           ${item.total_eps ? `<span class="b-pill b-pill-dark">${escapeHtml(item.total_eps)} eps</span>` : ''}
-          ${ratingLabel ? `<span class="b-pill b-pill-rating">${svgIcon(ICONS.shield, 12)} ${escapeHtml(ratingLabel)}</span>` : ''}
+          <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(item.id)}" data-rating-exact="${item.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}>${svgIcon(ICONS.shield, 12)} <span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
         </div>
 
         ${item.clear_logo
@@ -376,19 +409,27 @@ export async function renderHomePage(container, scope) {
     trendingGrid.appendChild(createAnimeCardElement(anime, scope));
   });
 
-  // 3. Fresh Episodes Grid (watchDirect = true)
+  // 3. Fresh Episodes Grid (watchDirect = true) — renders when ready
   const recentGrid = container.querySelector('#home-recent-grid');
-  recentGrid.innerHTML = '';
-  filterByMaturity(recentData.results || []).slice(0, 12).forEach((item) => {
-    recentGrid.appendChild(
-      createAnimeCardElement(item, scope, {
-        watchDirect: true,
-        epNum: item.ep_num || 1,
-        epBadge: `EP ${item.ep_num || 1}`,
-        subtitle: item.aired_at ? `Updated ${timeAgo(item.aired_at)}` : 'New Episode'
-      })
-    );
-  });
+  const renderRecentGrid = (recentData) => {
+    if (scope.destroyed) return;
+    recentGrid.innerHTML = '';
+    filterByMaturity(recentData?.results || []).slice(0, 12).forEach((item) => {
+      recentGrid.appendChild(
+        createAnimeCardElement(item, scope, {
+          watchDirect: true,
+          epNum: item.ep_num || 1,
+          epBadge: `EP ${item.ep_num || 1}`,
+          subtitle: item.aired_at ? `Updated ${timeAgo(item.aired_at)}` : 'New Episode'
+        })
+      );
+    });
+    if (!recentGrid.children.length) {
+      recentGrid.innerHTML = '<p class="b-muted">No fresh episodes right now.</p>';
+    }
+    hydrateRatingBadges(container);
+  };
+  recentPromise.then(renderRecentGrid);
 
   // 4. Discover Shelves with m3svelte.js VariableTabs
   const discoverGrid = container.querySelector('#home-discover-grid');
@@ -408,6 +449,7 @@ export async function renderHomePage(container, scope) {
     items.forEach((anime) => {
       discoverGrid.appendChild(createAnimeCardElement(anime, shelfScope));
     });
+    hydrateRatingBadges(container);
   };
 
   scope.tabs(container.querySelector('#home-discover-tabs'), {
@@ -424,8 +466,9 @@ export async function renderHomePage(container, scope) {
   renderShelf('seasonal');
   scope.onCleanup(() => shelfScope?.destroy());
 
-  // 5. Community Discussions Strip
-  if (recentThreads.length > 0) {
+  // 5. Community Discussions Strip — deferred, purely decorative
+  const renderCommunity = (recentThreads) => {
+    if (scope.destroyed || !recentThreads?.length) return;
     const commSec = container.querySelector('#home-community');
     const commGrid = container.querySelector('#home-community-grid');
     commSec.hidden = false;
@@ -439,7 +482,11 @@ export async function renderHomePage(container, scope) {
         <p class="b-comm-body">${th.spoiler ? '<em>[Spoiler tagged comment — click to view]</em>' : escapeHtml(th.text || 'Shared a reaction GIF')}</p>
       </a>
     `).join('');
-  }
+  };
+  threadsPromise.then(renderCommunity);
+
+  // Upgrade Kitsu-fallback rating badges to accurate Jikan TV/MPAA ratings
+  hydrateRatingBadges(container);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -593,6 +640,7 @@ export async function renderBrowsePage(container, scope, route) {
     list.forEach((anime) => {
       grid.appendChild(createAnimeCardElement(anime, resultsScope));
     });
+    hydrateRatingBadges(container);
 
     const shown = grid.querySelectorAll('.b-anime-card').length;
     statusText.textContent = data.total
@@ -864,7 +912,7 @@ export async function renderSchedulePage(container, scope) {
             <span class="b-pill b-pill-primary">Episode ${escapeHtml(item.episode || 1)}</span>
             <span class="b-pill ${item.is_dub ? 'b-pill-accent' : 'b-pill-dark'}">${item.is_dub ? 'DUB' : 'SUB'}</span>
             ${item.average_score ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 11)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
-            ${ratingLabel ? `<span class="b-pill b-pill-rating">${escapeHtml(ratingLabel)}</span>` : ''}
+            <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(item.id)}" data-rating-exact="${item.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
           </div>
         </div>
         <div class="b-sched-actions"></div>
@@ -878,6 +926,7 @@ export async function renderSchedulePage(container, scope) {
       });
       listEl.appendChild(row);
     });
+    hydrateRatingBadges(container);
   };
 
   scope.tabs(container.querySelector('#sched-day-tabs'), {
@@ -966,7 +1015,7 @@ export async function renderAnimePage(container, scope, route) {
               <span class="b-pill b-pill-dark">${escapeHtml(info.format || 'TV')}</span>
               ${info.season || info.year ? `<span class="b-pill b-pill-dark">${escapeHtml([info.season, info.year].filter(Boolean).join(' '))}</span>` : ''}
               <span class="b-pill b-pill-dark">${escapeHtml(episodes.length || info.total_eps || '?')} Episodes · ${escapeHtml(info.duration || 24)}m</span>
-              ${ratingLabel ? `<span class="b-pill b-pill-rating">${svgIcon(ICONS.shield, 12)} Rated ${escapeHtml(ratingLabel)}</span>` : ''}
+              <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(info.id)}" data-rating-exact="${info.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}>${svgIcon(ICONS.shield, 12)} Rated <span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
             </div>
 
             ${info.clear_logo
@@ -1245,6 +1294,8 @@ export async function renderAnimePage(container, scope, route) {
       recGrid.appendChild(createAnimeCardElement(rec, scope));
     });
   }
+
+  hydrateRatingBadges(container);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1670,7 +1721,7 @@ export async function renderWatchPage(container, scope, route) {
           <a href="${escapeHtml(href(`/anime/${animeId}`))}" class="b-watch-anime-title">${escapeHtml(animeTitle)}</a>
           <p class="b-muted">
             ${escapeHtml([animeInfo.format || 'TV', animeInfo.year, animeInfo.status === 'RELEASING' ? 'Airing' : 'Finished'].filter(Boolean).join(' · '))}
-            ${ratingLabel ? ` · Rated ${escapeHtml(ratingLabel)}` : ''}
+            <span data-rating-pill data-mal-id="${escapeHtml(animeId)}" data-rating-exact="${animeInfo?.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}> · Rated <span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
             <span id="watch-views-pill"></span>
           </p>
           ${animeInfo.seasons?.length > 1 ? `
@@ -1773,6 +1824,8 @@ export async function renderWatchPage(container, scope, route) {
 
   // ───────── Episode Comments / Discussions ─────────
   await mountCommentsSection(container, scope, animeId, epNum);
+
+  hydrateRatingBadges(container);
 
   scope.onCleanup(() => {
     playerHandle?.destroy();
@@ -2468,7 +2521,7 @@ export async function renderNotificationsPage(container, scope) {
           <span class="b-pill b-pill-primary">Episode ${escapeHtml(n.ep)}</span>
           ${n.tracked ? `<span class="b-pill b-pill-accent">In Your History</span>` : ''}
           <span class="b-pill ${n.isDub ? 'b-pill-accent' : 'b-pill-dark'}">${n.isDub ? 'DUB' : 'SUB'}</span>
-          ${n.ratingLabel ? `<span class="b-pill b-pill-rating">${escapeHtml(n.ratingLabel)}</span>` : ''}
+          <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(n.id)}" data-rating-exact="${n.rating_exact ? '1' : '0'}" ${n.ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(n.ratingLabel)}</span></span>
         </div>
       </div>
       <div class="b-sched-actions"></div>
@@ -2482,6 +2535,8 @@ export async function renderNotificationsPage(container, scope) {
     });
     listEl.appendChild(row);
   });
+
+  hydrateRatingBadges(container);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

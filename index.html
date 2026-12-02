@@ -30,8 +30,16 @@
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.json" />
 
+    <!-- Warm up the data + art hosts while the shell parses -->
+    <link rel="preconnect" href="https://kitsu.io" crossorigin />
+    <link rel="preconnect" href="https://media.kitsu.app" crossorigin />
+    <link rel="preconnect" href="https://api.ani.zip" crossorigin />
+    <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
+    <link rel="dns-prefetch" href="https://api.jikan.moe" />
+    <link rel="dns-prefetch" href="https://sdiudutweiotvhwpmyis.supabase.co" />
+
     <!-- Styles & Module Preloads -->
-    <link rel="stylesheet" href="./assets/app/styles.css" />
+    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129" />
     <link rel="modulepreload" href="./assets/m3svelte.js" />
     <link rel="modulepreload" href="./assets/app/main.js" />
   </head>
@@ -90,6 +98,6 @@
     <script src="./config/ads.js"></script>
 
     <!-- b-anime Native ES Module App -->
-    <script type="module" src="./assets/app/main.js"></script>
+    <script type="module" src="./assets/app/main.js?v=20261129"></script>
   </body>
 </html>

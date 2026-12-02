@@ -12,8 +12,10 @@
   src: url("../fonts/noto-sans-latin.woff2") format("woff2-variations");
 }
 
-@layer tokens {
-  :root {
+/* Declare the library theme layer first so our unlayered tokens always win */
+@layer m3-default-theme;
+
+:root {
     color-scheme: dark;
     /* Mango orange accent */
     --m3c-primary: #FFB74D;
@@ -95,7 +97,6 @@
     --m3-timing-function-emphasized-accel: cubic-bezier(.3, 0, .8, .15);
     --m3-timing-function-emphasized-decel: cubic-bezier(.05, .7, .1, 1);
     --m3v-background: var(--m3c-surface);
-  }
 }
 
 *, *::before, *::after {
@@ -178,8 +179,7 @@ img {
   align-items: center;
   gap: 0.85rem;
   padding: 0 1rem;
-  background: oklch(from var(--m3c-surface) l c h / 0.84);
-  backdrop-filter: blur(18px) saturate(150%);
+  background: oklch(from var(--m3c-surface) l c h / 0.96);
   border-bottom: 1px solid oklch(from var(--m3c-outline-variant) l c h / 0.55);
 }
 
@@ -456,6 +456,11 @@ img {
   line-height: 1.2;
   white-space: nowrap;
 }
+/* Author display overrides the UA [hidden] rule — re-assert it */
+.b-pill[hidden],
+[data-rating-pill][hidden] {
+  display: none !important;
+}
 .b-pill-primary {
   background: var(--m3c-primary-container);
   color: var(--m3c-on-primary-container);
@@ -467,12 +472,10 @@ img {
 .b-pill-score {
   background: oklch(from #f7c948 l c h / 0.22);
   color: #f7c948;
-  backdrop-filter: blur(8px);
 }
 .b-pill-dark {
-  background: rgba(20, 16, 12, 0.74);
+  background: rgba(20, 16, 12, 0.82);
   color: #FFFFF0;
-  backdrop-filter: blur(8px);
 }
 .b-pill-spotlight {
   background: var(--m3c-primary);
@@ -638,6 +641,9 @@ img {
   position: relative;
   display: flex;
   flex-direction: column;
+  /* Skip rendering off-screen cards — big win on long grids */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 17rem;
 }
 .b-card-link {
   display: flex;
@@ -955,6 +961,8 @@ img {
   padding: 0.75rem 1rem;
   border-radius: var(--m3-shape-large-increased);
   background: var(--m3c-surface-container-low);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 5.5rem;
   border: 1px solid oklch(from var(--m3c-outline-variant) l c h / 0.5);
 }
 .b-sched-item:hover {
@@ -1824,6 +1832,19 @@ img {
 .b-dialog-body {
   --m3v-background: var(--m3c-surface-container-high);
   min-width: min(25rem, 80vw);
+}
+/* Maturity picker: wrapping row so labels never clip */
+.b-mat-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.b-mat-options > span {
+  display: inline-flex;
+}
+/* Keep dialogs within the viewport on short screens */
+dialog.m3-container {
+  max-height: min(90dvh, 100%);
 }
 .b-dialog-subtitle {
   margin: 0 0 1rem;

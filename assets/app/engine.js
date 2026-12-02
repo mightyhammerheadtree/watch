@@ -188,6 +188,155 @@ export function clearEngineCache() {
   } catch {}
 }
 
+// ───────── Accurate Maturity Ratings (Jikan / MyAnimeList) ─────────
+// Jikan's `rating` field maps to TV parental guidelines for shows and
+// MPAA ratings for movies — far more accurate than Kitsu's coarse guide.
+// Ratings are static per title, so they are cached forever in localStorage.
+const RATINGS_CACHE_KEY = 'b-anime_ratings_v1';
+const JIKAN_ANIME_URL = 'https://api.jikan.moe/v4/anime';
+
+// Jikan rating string -> { tv, movie, level }
+const JIKAN_RATING_MAP = {
+  'G - All Ages': { tv: 'TV-Y', movie: 'G', level: 0 },
+  'PG - Children': { tv: 'TV-Y7', movie: 'PG', level: 7 },
+  'PG-13 - Teens 13 or older': { tv: 'TV-14', movie: 'PG-13', level: 13 },
+  'R - 17+ (violence & profanity)': { tv: 'TV-MA', movie: 'R', level: 17 },
+  'R+ - Mild Nudity': { tv: 'TV-MA', movie: 'R', level: 17 },
+  'Rx - Hentai': { tv: 'TV-MA', movie: 'NC-17', level: 18 }
+};
+
+let ratingsCache = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(RATINGS_CACHE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+})();
+
+function persistRatings() {
+  try {
+    safeStorageSet(localStorage, RATINGS_CACHE_KEY, JSON.stringify(ratingsCache));
+  } catch {}
+}
+
+export function getCachedRating(malId) {
+  return ratingsCache[String(malId)] || null;
+}
+
+// Derive a TV/MPAA rating from a Kitsu ageRatingGuide (same string format
+// as Jikan) or ageRating code. Used as an instant fallback before Jikan
+// data arrives.
+export function ratingFromGuide(guide, ageRating, isMovie) {
+  const g = String(guide || '').trim();
+  const mapped = JIKAN_RATING_MAP[g];
+  if (mapped) return { label: isMovie ? mapped.movie : mapped.tv, level: mapped.level };
+  const a = String(ageRating || '').toUpperCase();
+  // Kitsu's numeric guide ("13+") is the most specific signal — use it first.
+  const numeric = g.match(/(\d+)\s*\+/);
+  if (numeric) {
+    const n = Number(numeric[1]);
+    if (n >= 18) return { label: isMovie ? 'NC-17' : 'TV-MA', level: 18 };
+    if (n >= 17) return { label: isMovie ? 'R' : 'TV-MA', level: 17 };
+    if (n >= 13) return { label: isMovie ? 'PG-13' : 'TV-14', level: 13 };
+    if (n >= 7) return { label: isMovie ? 'PG' : 'TV-Y7', level: 7 };
+    return { label: isMovie ? 'G' : 'TV-Y', level: 0 };
+  }
+  if (/^rx/i.test(g) || a === 'R18' || a === 'RX' || a === 'X') return { label: isMovie ? 'NC-17' : 'TV-MA', level: 18 };
+  if (/^r\b|^r\s*-|\br\+/.test(g) || /17/.test(g) || a === 'R') return { label: isMovie ? 'R' : 'TV-MA', level: 17 };
+  if (/^pg-13/i.test(g) || /13/.test(g)) return { label: isMovie ? 'PG-13' : 'TV-14', level: 13 };
+  if (/^pg\b/i.test(g) || /7/.test(g) || a === 'PG') return { label: isMovie ? 'PG' : 'TV-Y7', level: 7 };
+  return { label: isMovie ? 'G' : 'TV-Y', level: 0 };
+}
+
+function applyRatingItem(item) {
+  if (!item?.mal_id || !item.rating) return null;
+  const mapped = JIKAN_RATING_MAP[String(item.rating).trim()];
+  if (!mapped) return null;
+  const isMovie = String(item.type || '').toLowerCase() === 'movie';
+  const rec = { label: isMovie ? mapped.movie : mapped.tv, level: mapped.level };
+  ratingsCache[String(item.mal_id)] = rec;
+  return rec;
+}
+
+// Jikan exposes no bulk id filter, so ratings are fetched per title. A single
+// sequential queue keeps us inside the 3 req/s budget, and every result is
+// cached forever — so this only ever runs once per title, per browser.
+const RATING_GAP_MS = 350;
+const ratingQueue = [];
+const ratingWaiters = new Map();
+let ratingRunning = false;
+let ratingPersistTimer = null;
+
+function persistRatingsSoon() {
+  clearTimeout(ratingPersistTimer);
+  ratingPersistTimer = setTimeout(persistRatings, 900);
+}
+
+function settleRating(id, rec) {
+  const waiters = ratingWaiters.get(String(id));
+  if (!waiters) return;
+  ratingWaiters.delete(String(id));
+  for (const cb of waiters) {
+    try { cb(rec); } catch {}
+  }
+}
+
+async function runRatingQueue() {
+  if (ratingRunning) return;
+  ratingRunning = true;
+  while (ratingQueue.length) {
+    const id = ratingQueue.shift();
+    if (ratingsCache[id]) {
+      settleRating(id, ratingsCache[id]);
+      continue;
+    }
+    try {
+      const res = await resilientFetch(
+        `${JIKAN_ANIME_URL}/${encodeURIComponent(id)}`,
+        { headers: { accept: 'application/json' } },
+        8000
+      );
+      if (res.ok) {
+        const json = await res.json();
+        const rec = applyRatingItem(json?.data);
+        if (rec) {
+          persistRatingsSoon();
+          settleRating(id, rec);
+        }
+      }
+    } catch {
+      // Jikan is best-effort; Kitsu-guide fallback labels stay visible.
+    }
+    if (ratingQueue.length) await new Promise((r) => setTimeout(r, RATING_GAP_MS));
+  }
+  ratingRunning = false;
+}
+
+// Queue every uncached id. `onUpdate(malId, { label, level })` fires the
+// moment each rating arrives so badges fill in progressively.
+export function hydrateRatings(malIds, onUpdate) {
+  const ids = [...new Set((malIds || []).map(String).filter(Boolean))];
+  const out = {};
+  for (const id of ids) {
+    const cached = ratingsCache[id];
+    if (cached) {
+      out[id] = cached;
+      continue;
+    }
+    if (onUpdate) {
+      const list = ratingWaiters.get(id) || [];
+      list.push((rec) => {
+        out[id] = rec;
+        try { onUpdate(id, rec); } catch {}
+      });
+      ratingWaiters.set(id, list);
+    }
+    if (!ratingQueue.includes(id)) ratingQueue.push(id);
+  }
+  if (ratingQueue.length) runRatingQueue();
+  return out;
+}
+
 // ───────── Kitsu Helpers ─────────
 async function kitsuFetch(path, timeoutMs = 8500) {
   const res = await resilientFetch(KITSU_URL + path, { headers: { accept: 'application/vnd.api+json' } }, timeoutMs);
@@ -197,7 +346,10 @@ async function kitsuFetch(path, timeoutMs = 8500) {
 
 function mapKitsuAnime(malId, node) {
   const a = node?.attributes || node || {};
-  const poster = a.posterImage?.large || a.posterImage?.original || a.posterImage?.medium || a.posterImage?.tiny || '';
+  // Cards render ~170px wide: the 342px `medium` variant is plenty and
+  // ~40% lighter than `large`. Keep `large` for hero/detail views.
+  const posterLarge = a.posterImage?.large || a.posterImage?.original || a.posterImage?.medium || a.posterImage?.tiny || '';
+  const poster = a.posterImage?.medium || a.posterImage?.small || posterLarge;
   const banner = a.coverImage?.large || a.coverImage?.original || a.coverImage?.small || poster;
   const titles = a.titles || {};
   const en = titles.en || titles.en_us || a.canonicalTitle || '';
@@ -212,6 +364,17 @@ function mapKitsuAnime(malId, node) {
   const fmt = subtypeMap[String(a.subtype || 'tv').toLowerCase()] || 'TV';
   const score = Math.round(Number(a.averageRating) || 0);
   malSourcedIds.add(String(malId));
+
+  // Accurate TV/MPAA rating: Jikan cache first, Kitsu guide as fallback.
+  const cachedRating = getCachedRating(malId);
+  const fallbackRating = ratingFromGuide(a.ageRatingGuide, a.ageRating, fmt === 'MOVIE');
+  const rating_tv = cachedRating?.label || fallbackRating.label;
+  const rating_level = cachedRating?.level ?? fallbackRating.level;
+  // Kitsu sometimes ships the full MAL guide ("PG-13 - Teens 13 or older").
+  // When it does, the label is already exact and needs no Jikan lookup.
+  const rating_exact = Boolean(
+    cachedRating || JIKAN_RATING_MAP[String(a.ageRatingGuide || '').trim()]
+  );
 
   return {
     id: String(malId),
@@ -231,9 +394,10 @@ function mapKitsuAnime(malId, node) {
     average_score: score,
     total_eps: a.episodeCount || 0,
     duration: a.episodeLength || 24,
-    cover_image: { extraLarge: poster, large: poster, medium: poster, small: poster },
+    cover_image: { extraLarge: posterLarge, large: posterLarge, medium: poster, small: poster },
     img: poster,
     poster,
+    poster_large: posterLarge,
     banner,
     banner_image: banner,
     trailer: a.youtubeVideoId || '',
@@ -246,6 +410,9 @@ function mapKitsuAnime(malId, node) {
     end_date: a.endDate || '',
     age_rating: a.ageRating || '',
     age_rating_guide: a.ageRatingGuide || '',
+    rating_tv,
+    rating_level,
+    rating_exact,
     is_adult: /18/.test(String(a.ageRatingGuide || '')) || /^(R18|RX)$/i.test(String(a.ageRating || ''))
   };
 }
@@ -532,10 +699,19 @@ export async function getHome() {
         top: top.length ? top : fallback,
         upcoming: upcoming.length ? upcoming : fallback.slice(4, 20)
       };
-      await attachClearLogos(result.trending, 8);
       if (result.trending.length || result.popular.length) {
         setCached(CACHE_KEY, result, TTL, 'local');
       }
+      // Clear logos are decorative hero art: hydrate them in the background
+      // and re-persist, instead of blocking the first shelf paint on the
+      // per-title AniZip + TMDB lookups.
+      attachClearLogos(result.trending, 6)
+        .then(() => {
+          if (result.trending.length || result.popular.length) {
+            setCached(CACHE_KEY, result, TTL, 'local');
+          }
+        })
+        .catch(() => {});
       return result;
     });
 
@@ -1593,5 +1769,7 @@ window.BAnimeEngine = {
   getServers,
   resolveStream,
   getDownloadLinks,
+  hydrateRatings,
+  getCachedRating,
   clearEngineCache
 };

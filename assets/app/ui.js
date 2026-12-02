@@ -22,7 +22,6 @@ const {
   Button,
   FAB,
   Chip,
-  ConnectedButtons,
   Dialog,
   Divider,
   LinearProgress,
@@ -292,7 +291,7 @@ export function createAnimeCardElement(anime, scope, opts = {}) {
           ${score > 0 ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 12)} ${(score / 10).toFixed(1)}</span>` : '<span></span>'}
           ${relationBadge
             ? `<span class="b-pill b-pill-accent">${escapeHtml(relationBadge)}</span>`
-            : (ratingLabel ? `<span class="b-pill b-pill-rating">${escapeHtml(ratingLabel)}</span>` : '')
+            : `<span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(id)}" data-rating-exact="${anime?.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>`
           }
         </div>
         <div class="b-card-hover-play">
@@ -376,27 +375,26 @@ export function openMaturityDialog(onChanged) {
         <p class="b-muted" style="margin:0 0 1rem">
           Only show titles rated at or below this level. Titles above it are hidden from shelves, search, and schedules.
         </p>
-        <div id="mat-options"></div>
+        <div class="b-mat-options" id="mat-options"></div>
       `;
-      scope.mount(ConnectedButtons, bodyEl.querySelector('#mat-options'), {
-        children: childrenMountSnippet((el, sub) => {
-          MATURITY_LEVELS.forEach((lvl) => {
-            const sp = document.createElement('span');
-            el.appendChild(sp);
-            sub.button(sp, {
-              label: lvl.label,
-              variant: current === lvl.value ? 'filled' : 'tonal',
-              size: 's',
-              onclick: () => {
-                updateSettings({ maturity_rating: lvl.value });
-                toast(`Maturity filter set to ${lvl.label}`);
-                onChanged?.();
-                close();
-                refreshRoute();
-              }
-            });
-          });
-        })
+      // Plain wrapping buttons — ConnectedButtons forces a single
+      // overflow:hidden row that clips the long "All Ratings" label.
+      const row = bodyEl.querySelector('#mat-options');
+      MATURITY_LEVELS.forEach((lvl) => {
+        const sp = document.createElement('span');
+        row.appendChild(sp);
+        scope.button(sp, {
+          label: lvl.label,
+          variant: current === lvl.value ? 'filled' : 'tonal',
+          size: 's',
+          onclick: () => {
+            updateSettings({ maturity_rating: lvl.value });
+            toast(`Maturity filter set to ${lvl.label}`);
+            onChanged?.();
+            close();
+            refreshRoute();
+          }
+        });
       });
     },
     renderButtons: (btnEl, scope, close) => {

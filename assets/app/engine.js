@@ -400,9 +400,6 @@ function mapKitsuAnime(malId, node) {
     poster_large: posterLarge,
     banner,
     banner_image: banner,
-    trailer: a.youtubeVideoId || '',
-    trailer_url: a.youtubeVideoId ? `https://www.youtube.com/watch?v=${a.youtubeVideoId}` : '',
-    trailer_embed: a.youtubeVideoId ? `https://www.youtube-nocookie.com/embed/${a.youtubeVideoId}?autoplay=1` : '',
     genres: [],
     description: (a.synopsis || '').replace(/\[Written by MAL Rewrite\]/gi, '').trim(),
     popularity: a.userCount || 0,
@@ -939,20 +936,32 @@ async function fetchKitsuCategoriesAndSimilar(kitsuId, excludeMalId) {
 
 async function fetchKitsuFranchise(anNode, selfMalId) {
   const a = anNode?.attributes || {};
-  const rawTitles = [a.titles?.en, a.titles?.en_us, a.titles?.en_jp, a.canonicalTitle];
+  const rawTitles = [a.titles?.en, a.titles?.en_us, a.titles?.en_jp, a.canonicalTitle].filter(Boolean);
+
   const bases = [];
+  const addBase = (value, minLen = 4) => {
+    const n = normTitle(value);
+    if (n && n.length >= minLen && !bases.includes(n)) bases.push(n);
+  };
+
+  // Full titles plus their franchise root ("Higurashi: When They Cry - Gou"
+  // → "higurashi"), so a sequel page can still find its prequels.
+  const roots = [];
   for (const t of rawTitles) {
-    const n = normTitle(t);
-    if (n && n.length >= 4 && !bases.includes(n)) bases.push(n);
+    addBase(t);
+    const root = String(t).split(/\s*[:–—]\s*|\s+-\s+/)[0].trim();
+    if (root && normTitle(root) !== normTitle(t)) {
+      addBase(root, 5);
+      if (root.length >= 5 && !roots.includes(root)) roots.push(root);
+    }
   }
   const paren = /(.+?)\(/.exec(String(a.titles?.en || a.canonicalTitle || ''));
-  if (paren) {
-    const n = normTitle(paren[1]);
-    if (n && n.length >= 4 && !bases.includes(n)) bases.push(n);
-  }
+  if (paren) addBase(paren[1], 5);
   if (!bases.length) return [];
 
-  const qTitle = a.titles?.en_jp || a.titles?.en || a.canonicalTitle || '';
+  // Query the widest sensible term: the franchise root when we found one.
+  const qTitle = roots.sort((x, y) => x.length - y.length)[0]
+    || a.titles?.en_jp || a.titles?.en || a.canonicalTitle || '';
   if (!qTitle) return [];
 
   const j = await kitsuFetch(`/anime?filter[text]=${encodeURIComponent(qTitle)}&sort=-userCount&page[limit]=20&include=mappings`, 8500);
@@ -962,11 +971,19 @@ async function fetchKitsuFranchise(anNode, selfMalId) {
   const seen = new Set([String(selfMalId)]);
   const sibs = [];
 
+  // A sibling is a title that shares the franchise root in either direction,
+  // which also covers the prequels of a sequel page.
+  const isSibling = (n) => bases.some((b) => {
+    if (!n || n === b) return false;
+    if (Math.min(n.length, b.length) < 5) return false;
+    return n.startsWith(b) || b.startsWith(n);
+  });
+
   for (const card of pool) {
     const key = String(card.mal_id);
     if (seen.has(key)) continue;
     const cn = [normTitle(card.title?.english), normTitle(card.title?.romaji)].filter((n) => n && !selfSet.has(n));
-    if (cn.some((n) => bases.some((b) => n.startsWith(b) && n !== b))) {
+    if (cn.some(isSibling)) {
       seen.add(key);
       sibs.push(card);
     }
@@ -982,9 +999,123 @@ async function fetchKitsuFranchise(anNode, selfMalId) {
   return sibs.slice(0, 20);
 }
 
+// ───────── Authoritative franchise links (MyAnimeList via Jikan) ─────────
+// Jikan's relations endpoint lists both directions (a sequel knows its
+// prequel), which the title-prefix heuristic alone cannot guarantee.
+const MAL_RELATION_LABEL = {
+  'sequel': 'Sequel',
+  'prequel': 'Prequel',
+  'parent story': 'Parent Story',
+  'side story': 'Side Story',
+  'spin-off': 'Spin-Off',
+  'alternative setting': 'Alternate',
+  'alternative version': 'Alternate',
+  'full story': 'Full Story',
+  'summary': 'Summary',
+  'character': 'Cameo',
+  'other': 'Related'
+};
+
+async function fetchJikanRelations(malId) {
+  try {
+    const res = await resilientFetch(
+      `${JIKAN_ANIME_URL}/${encodeURIComponent(malId)}/relations`,
+      { headers: { accept: 'application/json' } },
+      7000
+    );
+    if (!res.ok) return [];
+    const json = await res.json();
+    const out = [];
+    const seen = new Set();
+    for (const group of json?.data || []) {
+      const label = MAL_RELATION_LABEL[String(group?.relation || '').toLowerCase()] || 'Related';
+      for (const entry of group?.entry || []) {
+        const id = Number(entry?.mal_id);
+        if (!id || seen.has(String(id))) continue;
+        seen.add(String(id));
+        out.push({ mal_id: id, relation: label, type: entry?.type || '', name: entry?.name || '' });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+// Resolve a single MAL id to a full card (poster, format, year…) via Kitsu.
+async function getKitsuCardByMalId(malId) {
+  const key = `kitsu_card_${malId}`;
+  if (memCache.has(key)) return memCache.get(key);
+  try {
+    const json = await kitsuFetch(
+      `/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=${encodeURIComponent(malId)}&include=item`,
+      8000
+    );
+    const an = (json?.included || []).find((x) => x && x.type === 'anime' && x.attributes);
+    if (!an) return null;
+    const card = mapKitsuAnime(malId, an);
+    memCache.set(key, card);
+    return card;
+  } catch {
+    return null;
+  }
+}
+
+// Merge MAL's relation list with the Kitsu franchise pool: MAL decides what
+// is related and how, Kitsu supplies the artwork.
+async function buildRelations({ malId, selfStart, franchise, malRelations }) {
+  const poolById = new Map();
+  for (const card of franchise || []) poolById.set(String(card.mal_id), card);
+
+  const seen = new Set([String(malId)]);
+  const relations = [];
+  const stubs = [];
+
+  for (const rel of malRelations || []) {
+    const key = String(rel.mal_id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const card = poolById.get(key);
+    if (card) relations.push({ ...card, relation_type: rel.relation });
+    else stubs.push({ rel, key });
+  }
+
+  // Titles the Kitsu text search missed still get a real card.
+  const hydrated = await Promise.allSettled(stubs.slice(0, 8).map((s) => getKitsuCardByMalId(s.rel.mal_id)));
+  hydrated.forEach((res, i) => {
+    const { rel, key } = stubs[i];
+    const card = res.status === 'fulfilled' ? res.value : null;
+    relations.push(card
+      ? { ...card, relation_type: rel.relation }
+      : {
+          id: key,
+          mal_id: Number(key),
+          title: { english: rel.name, romaji: rel.name },
+          format: String(rel.type || 'TV').toUpperCase(),
+          poster: '',
+          relation_type: rel.relation
+        });
+  });
+
+  // Keep franchise matches MAL did not list (movies, specials, ONAs).
+  for (const card of franchise || []) {
+    const key = String(card.mal_id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    relations.push({ ...card, relation_type: classifyRelation(card, selfStart) });
+  }
+
+  const order = {
+    Prequel: 0, 'Parent Story': 1, 'Full Story': 2, Sequel: 3,
+    'Side Story': 4, 'Spin-Off': 5, Alternate: 6, Summary: 7, Cameo: 8, Related: 9
+  };
+  relations.sort((a, b) => (order[a.relation_type] ?? 9) - (order[b.relation_type] ?? 9));
+  return relations;
+}
+
 export async function getAnimeInfo(animeId) {
   if (!/^\d+$/.test(String(animeId || ''))) return null;
-  const cacheKey = `b-anime_cache_info_${animeId}`;
+  const cacheKey = `b-anime_cache_info_v2_${animeId}`;
   const cached = getCached(cacheKey, 'local');
   if (cached?.id) return cached;
 
@@ -1018,9 +1149,10 @@ export async function getAnimeInfo(animeId) {
       info.rank = an.attributes.ratingRank || null;
       info.popularity_rank = an.attributes.popularityRank || null;
 
-      const [catAndSim, franchise, logo] = await Promise.all([
+      const [catAndSim, franchise, malRelations, logo] = await Promise.all([
         fetchKitsuCategoriesAndSimilar(an.id, malId).catch(() => ({ genres: [], similar: [] })),
         fetchKitsuFranchise(an, malId).catch(() => []),
+        fetchJikanRelations(malId).catch(() => []),
         getAnimeLogo(anilistId || malId).catch(() => null)
       ]);
 
@@ -1028,10 +1160,7 @@ export async function getAnimeInfo(animeId) {
       if (logo) info.clear_logo = logo;
 
       const selfStart = String(an.attributes.startDate || '');
-      info.relations = franchise.map((c) => ({
-        ...c,
-        relation_type: classifyRelation(c, selfStart)
-      }));
+      info.relations = await buildRelations({ malId, selfStart, franchise, malRelations });
 
       const tvSibs = franchise.filter(
         (c) => ['tv', 'ona'].includes(String(c.format || '').toLowerCase()) &&
@@ -1091,7 +1220,7 @@ export async function getAnimeEpisodes(animeId) {
       if (rAni.status === 'ok' && rAni.json) data = rAni.json;
     }
 
-    const cachedInfo = getStaleCached(`b-anime_cache_info_${animeId}`, 'local');
+    const cachedInfo = getStaleCached(`b-anime_cache_info_v2_${animeId}`, 'local');
     const defaultImg = cachedInfo?.banner || cachedInfo?.poster || '';
 
     if (data?.episodes && typeof data.episodes === 'object') {

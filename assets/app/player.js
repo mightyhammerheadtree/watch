@@ -84,7 +84,7 @@ export function mountPlayer(container, {
   if (!stream || !stream.ok || !stream.url) {
     container.innerHTML = `
       <div class="b-player-empty">
-        <div class="b-player-emptb-icon">${svgIcon(ICONS.warning, 36)}</div>
+        <div class="b-player-empty-icon">${svgIcon(ICONS.warning, 36)}</div>
         <h3>${escapeHtml(stream?.error || 'Stream unavailable on this server')}</h3>
         <p class="b-muted">Try switching to another server (Cloud, ADP, Mega, or Zoro) or toggling SUB / DUB below.</p>
         <div id="b-player-fallback-btn" style="margin-top:0.75rem"></div>
@@ -240,11 +240,11 @@ export function mountPlayer(container, {
       <div class="b-controls-bar">
         <div class="b-controls-left">
           <button type="button" class="b-ctl-btn" id="b-ctl-play" aria-label="Play or Pause">${svgIcon(ICONS.play, 24)}</button>
-          <button type="button" class="b-ctl-btn b-hide-xs" id="b-ctl-rw" title="Back 10s">${svgIcon(ICONS.replay10, 20)}</button>
-          <button type="button" class="b-ctl-btn b-hide-xs" id="b-ctl-ff" title="Forward 10s">${svgIcon(ICONS.forward10, 20)}</button>
+          <button type="button" class="b-ctl-btn" id="b-ctl-rw" title="Back 10s">${svgIcon(ICONS.replay10, 20)}</button>
+          <button type="button" class="b-ctl-btn" id="b-ctl-ff" title="Forward 10s">${svgIcon(ICONS.forward10, 20)}</button>
           <div class="b-vol-group">
             <button type="button" class="b-ctl-btn" id="b-ctl-mute" aria-label="Mute">${svgIcon(ICONS.volumeUp, 20)}</button>
-            <input type="range" class="b-vol-slider b-hide-xs" id="b-ctl-vol" min="0" max="1" step="0.02" value="1" aria-label="Volume" />
+            <input type="range" class="b-vol-slider" id="b-ctl-vol" min="0" max="1" step="0.02" value="1" aria-label="Volume" />
           </div>
           <span class="b-time-label" id="b-time-label">0:00 / 0:00</span>
         </div>
@@ -259,7 +259,7 @@ export function mountPlayer(container, {
           <select class="b-ctl-select" id="b-ctl-qual" title="Quality" aria-label="Quality" hidden>
             <option value="-1">Auto</option>
           </select>
-          <select class="b-ctl-select b-hide-xs" id="b-ctl-speed" title="Playback Speed" aria-label="Speed">
+          <select class="b-ctl-select" id="b-ctl-speed" title="Playback Speed" aria-label="Speed">
             <option value="0.5">0.5×</option>
             <option value="0.75">0.75×</option>
             <option value="1" selected>1×</option>
@@ -267,7 +267,7 @@ export function mountPlayer(container, {
             <option value="1.5">1.5×</option>
             <option value="2">2×</option>
           </select>
-          <button type="button" class="b-ctl-btn b-hide-xs" id="b-ctl-pip" title="Picture in Picture">${svgIcon(ICONS.pip, 20)}</button>
+          <button type="button" class="b-ctl-btn" id="b-ctl-pip" title="Picture in Picture">${svgIcon(ICONS.pip, 20)}</button>
           <button type="button" class="b-ctl-btn" id="b-ctl-fs" title="Fullscreen">${svgIcon(ICONS.fullscreen, 22)}</button>
         </div>
       </div>

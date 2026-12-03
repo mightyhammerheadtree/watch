@@ -289,16 +289,16 @@ export function createAnimeCardElement(anime, scope, opts = {}) {
         }
         <div class="b-card-badges-top">
           ${score > 0 ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 12)} ${(score / 10).toFixed(1)}</span>` : '<span></span>'}
-          ${relationBadge
-            ? `<span class="b-pill b-pill-accent">${escapeHtml(relationBadge)}</span>`
-            : `<span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(id)}" data-rating-exact="${anime?.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>`
-          }
+          <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(id)}" data-rating-exact="${anime?.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
         </div>
         <div class="b-card-hover-play">
           <span class="b-play-orb">${svgIcon(ICONS.play, 26)}</span>
         </div>
         <div class="b-card-badges-bottom">
-          <span class="b-pill b-pill-dark">${escapeHtml(format)}</span>
+          <span class="b-card-tags">
+            <span class="b-pill b-pill-dark">${escapeHtml(format)}</span>
+            ${relationBadge ? `<span class="b-pill b-pill-accent">${escapeHtml(relationBadge)}</span>` : ''}
+          </span>
           ${epBadge ? `<span class="b-pill b-pill-primary">${escapeHtml(epBadge)}</span>` : ''}
         </div>
         ${progressPercent > 0 ? `<div class="b-card-progress"><div class="b-card-progress-fill" style="width:${progressPercent}%"></div></div>` : ''}

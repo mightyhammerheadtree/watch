@@ -9,11 +9,8 @@
       content="Stream subbed and dubbed anime in HD on b-anime — fast, clean, ad-free Material 3 streaming with multi-server playback."
     />
     <meta name="keywords" content="b-anime, anime streaming, watch anime, subbed anime, dubbed anime, simulcast schedule" />
-    <meta name="theme-color" content="#14100C" />
+    <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="b-anime" />
 
     <!-- Open Graph / Social -->
     <meta property="og:type" content="website" />
@@ -39,7 +36,7 @@
     <link rel="dns-prefetch" href="https://sdiudutweiotvhwpmyis.supabase.co" />
 
     <!-- Styles & Module Preloads -->
-    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129" />
+    <link rel="stylesheet" href="./assets/app/styles.css?v=20261202" />
     <link rel="modulepreload" href="./assets/m3svelte.js" />
     <link rel="modulepreload" href="./assets/app/main.js" />
   </head>
@@ -52,12 +49,14 @@
       </div>
     </div>
 
-    <!-- Top App Bar -->
+    <!-- Desktop Top App Bar: brand · primary nav · search · actions -->
     <header class="b-topbar">
       <a href="./" class="b-brand" id="top-brand-link" aria-label="b-anime home">
-        <img src="./favicon.svg" alt="" width="32" height="32" />
+        <img src="./favicon.svg" alt="" width="28" height="28" />
         <span>b-<span class="b-brand-accent">anime</span></span>
       </a>
+
+      <nav class="b-topnav" id="top-nav" aria-label="Primary"></nav>
 
       <div class="b-top-search-wrap" id="top-search-wrap">
         <div class="b-top-search-pill">
@@ -66,29 +65,24 @@
           </svg>
           <input
             id="top-search-input"
-            type="search"
+            type="text"
             placeholder="Search anime, movies, genres…"
             autocomplete="off"
+            spellcheck="false"
             aria-label="Search anime"
           />
-          <button type="button" id="top-search-clear" class="b-search-clear" hidden aria-label="Clear search">
-            <svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41L17.59 5L12 10.59L6.41 5L5 6.41L10.59 12L5 17.59L6.41 19L12 13.41L17.59 19L19 17.59L13.41 12z"/></svg>
-          </button>
-          <kbd class="b-kbd-hint">/</kbd>
         </div>
         <div id="top-search-dropdown" class="b-qsearch-dropdown" hidden></div>
       </div>
 
       <div class="b-top-actions">
-        <span id="top-random-slot" class="b-hide-xs"></span>
         <span id="top-notif-slot"></span>
         <span id="top-maturity-slot"></span>
       </div>
     </header>
 
-    <!-- Adaptive M3 Shell: NavCMLX Rail/Drawer/Bar + Main View -->
+    <!-- Desktop view stage -->
     <div class="b-shell" id="b-anime-shell">
-      <aside class="b-shell-nav" id="b-anime-nav" aria-label="Primary navigation"></aside>
       <main class="b-shell-main" id="b-anime-view"></main>
     </div>
 
@@ -98,6 +92,6 @@
     <script src="./config/ads.js"></script>
 
     <!-- b-anime Native ES Module App -->
-    <script type="module" src="./assets/app/main.js?v=20261129"></script>
+    <script type="module" src="./assets/app/main.js?v=20261202"></script>
   </body>
 </html>

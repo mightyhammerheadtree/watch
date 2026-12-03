@@ -27,7 +27,6 @@ import {
   getHome,
   getReaction,
   getRecent,
-  getRecentThreads,
   getSchedule,
   getServers,
   hydrateRatings,
@@ -95,6 +94,24 @@ function hydrateRatingBadges(container) {
   }
 }
 
+// One consistent desktop tab bar used by Home, Details and Watch.
+function mountTabBar(navEl, items, activeValue, onChange) {
+  const paint = (active) => {
+    navEl.innerHTML = items.map((t) => `
+      <button type="button" class="b-tab${t.value === active ? ' is-active' : ''}" data-tab="${escapeHtml(t.value)}"
+        role="tab" aria-selected="${t.value === active}">${escapeHtml(t.name)}</button>
+    `).join('');
+    navEl.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        paint(btn.dataset.tab);
+        onChange(btn.dataset.tab);
+      });
+    });
+  };
+  paint(activeValue);
+  return paint;
+}
+
 function openTrailerDialog(anime) {
   if (!anime?.trailer_embed) {
     toast('No trailer available for this title');
@@ -125,86 +142,20 @@ export async function renderHomePage(container, scope) {
     <div class="b-page b-home-page">
       <section class="b-hero-skeleton b-shimmer" id="home-hero"></section>
       <section id="home-continue" hidden></section>
-      <section class="b-quick-genres" id="home-genres"></section>
-      <section class="b-section" id="home-trending">
+
+      <section class="b-section">
         <div class="b-section-head">
-          <div>
-            <span class="b-eyebrow">Right Now</span>
-            <h2>Trending Anime</h2>
-          </div>
-          <div id="home-trending-more"></div>
+          <h2>Discover</h2>
         </div>
-        <div class="b-poster-grid b-skeleton-grid" id="home-trending-grid">
+        <nav class="b-tabbar b-tabbar--section" id="home-discover-tabs" role="tablist" aria-label="Discover shelves"></nav>
+        <div class="b-poster-grid" id="home-grid">
           ${Array.from({ length: 6 }).map(() => `<div class="b-card-skel b-shimmer"></div>`).join('')}
         </div>
-      </section>
-
-      <section class="b-section" id="home-recent">
-        <div class="b-section-head">
-          <div>
-            <span class="b-eyebrow">Just Dropped</span>
-            <h2>Fresh Episodes</h2>
-          </div>
-          <div id="home-schedule-btn"></div>
-        </div>
-        <div class="b-poster-grid" id="home-recent-grid">
-          ${Array.from({ length: 6 }).map(() => `<div class="b-card-skel b-shimmer"></div>`).join('')}
-        </div>
-      </section>
-
-      <section class="b-section" id="home-discover">
-        <div class="b-section-head b-section-head-tabs">
-          <div>
-            <span class="b-eyebrow">Curated Shelves</span>
-            <h2>Discover More</h2>
-          </div>
-          <div id="home-discover-tabs" class="b-tabs-wrap"></div>
-        </div>
-        <div class="b-poster-grid" id="home-discover-grid"></div>
-      </section>
-
-      <section class="b-section" id="home-community" hidden>
-        <div class="b-section-head">
-          <div>
-            <span class="b-eyebrow">Viewer Chatter</span>
-            <h2>Recent Episode Discussions</h2>
-          </div>
-        </div>
-        <div class="b-community-grid" id="home-community-grid"></div>
       </section>
     </div>
   `;
 
-  // Quick Genre Chips
-  const genreStrip = container.querySelector('#home-genres');
-  const featuredGenres = ['Action', 'Fantasy', 'Romance', 'Comedy', 'Sci-Fi', 'Thriller', 'Mystery', 'Slice of Life', 'Supernatural', 'Sports'];
-  featuredGenres.forEach((g) => {
-    const slot = document.createElement('span');
-    genreStrip.appendChild(slot);
-    scope.chip(slot, {
-      label: g,
-      variant: 'assist',
-      elevated: true,
-      onclick: () => navigate(`/browse?genres=${encodeURIComponent(g)}`)
-    });
-  });
-
-  scope.button(container.querySelector('#home-trending-more'), {
-    label: 'Browse All',
-    icon: ICONS.chevronRight,
-    variant: 'text',
-    href: href('/browse?sort=trending')
-  });
-
-  scope.button(container.querySelector('#home-schedule-btn'), {
-    label: 'Airing Schedule',
-    icon: ICONS.calendar,
-    variant: 'tonal',
-    size: 'xs',
-    href: href('/schedule')
-  });
-
-  // Render Continue Watching shelf from local Watch History
+  // Continue Watching shelf comes straight from local history (instant).
   const continueSection = container.querySelector('#home-continue');
   let cwScope = null;
   const renderContinueWatching = () => {
@@ -220,10 +171,7 @@ export async function renderHomePage(container, scope) {
     continueSection.className = 'b-section';
     continueSection.innerHTML = `
       <div class="b-section-head">
-        <div>
-          <span class="b-eyebrow">Pick Up Where You Left Off</span>
-          <h2>Continue Watching</h2>
-        </div>
+        <h2>Continue Watching</h2>
         <div id="cw-history-link"></div>
       </div>
       <div class="b-cw-row" id="cw-row"></div>
@@ -272,15 +220,20 @@ export async function renderHomePage(container, scope) {
     cwScope?.destroy();
   });
 
-  // Kick the slower secondary requests off immediately, but never block the
-  // hero/shelves on them — they fill in as soon as their data lands.
-  const recentPromise = getRecent(1, 12).catch(() => null);
-  const threadsPromise = getRecentThreads().catch(() => []);
+  // Shelves feed the single tabbed Discover grid instead of stacking every
+  // row on one screen.
+  let recentData = null;
+  let currentTab = 'trending';
+  let gridReady = false;
+  getRecent(1, 18).then((data) => {
+    recentData = data;
+    if (gridReady && currentTab === 'fresh') renderShelf('fresh');
+  }).catch(() => {});
 
   const homeData = await getHome();
   if (scope.destroyed) return;
 
-  // 1. Hero Spotlight Carousel
+  // ── Hero Spotlight ──
   const heroContainer = container.querySelector('#home-hero');
   heroContainer.classList.remove('b-hero-skeleton', 'b-shimmer');
   const spotlights = filterByMaturity(homeData.trending?.length ? homeData.trending : homeData.popular || []).slice(0, 7);
@@ -297,7 +250,7 @@ export async function renderHomePage(container, scope) {
     heroScope = createScope();
 
     const title = getTitle(item);
-    const desc = item.description || 'Stream all episodes in crisp HD with subbed and dubbed audio options on b-anime.';
+    const desc = item.description || 'Stream every episode in crisp HD with subbed and dubbed audio on b-anime.';
     const hist = getHistoryEntry(item.id);
     const watchEp = hist?.ep_num || 1;
     const ratingLabel = maturityLabel(item);
@@ -308,7 +261,7 @@ export async function renderHomePage(container, scope) {
       <div class="b-hero-scrim"></div>
       <div class="b-hero-content">
         <div class="b-hero-chips">
-          <span class="b-pill b-pill-spotlight">${svgIcon(ICONS.sparkles, 13)} #${activeSlide + 1} Spotlight</span>
+          <span class="b-pill b-pill-spotlight">${svgIcon(ICONS.sparkles, 13)} Spotlight</span>
           ${item.average_score ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 12)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
           <span class="b-pill b-pill-dark">${escapeHtml(item.format || 'TV')}</span>
           ${item.year ? `<span class="b-pill b-pill-dark">${escapeHtml(item.year)}</span>` : ''}
@@ -394,98 +347,71 @@ export async function renderHomePage(container, scope) {
 
   const heroInterval = setInterval(() => {
     if (!heroPaused && spotlights.length > 1) renderHeroSlide(activeSlide + 1);
-  }, 7500);
+  }, 8000);
 
   scope.onCleanup(() => {
     clearInterval(heroInterval);
     heroScope?.destroy();
   });
 
-  // 2. Trending Grid
-  const trendingGrid = container.querySelector('#home-trending-grid');
-  trendingGrid.classList.remove('b-skeleton-grid');
-  trendingGrid.innerHTML = '';
-  filterByMaturity(homeData.trending || []).slice(0, 12).forEach((anime) => {
-    trendingGrid.appendChild(createAnimeCardElement(anime, scope));
-  });
-
-  // 3. Fresh Episodes Grid (watchDirect = true) — renders when ready
-  const recentGrid = container.querySelector('#home-recent-grid');
-  const renderRecentGrid = (recentData) => {
-    if (scope.destroyed) return;
-    recentGrid.innerHTML = '';
-    filterByMaturity(recentData?.results || []).slice(0, 12).forEach((item) => {
-      recentGrid.appendChild(
-        createAnimeCardElement(item, scope, {
-          watchDirect: true,
-          epNum: item.ep_num || 1,
-          epBadge: `EP ${item.ep_num || 1}`,
-          subtitle: item.aired_at ? `Updated ${timeAgo(item.aired_at)}` : 'New Episode'
-        })
-      );
-    });
-    if (!recentGrid.children.length) {
-      recentGrid.innerHTML = '<p class="b-muted">No fresh episodes right now.</p>';
-    }
-    hydrateRatingBadges(container);
-  };
-  recentPromise.then(renderRecentGrid);
-
-  // 4. Discover Shelves with m3svelte.js VariableTabs
-  const discoverGrid = container.querySelector('#home-discover-grid');
+  // ── Tabbed Discover Grid ──
+  const grid = container.querySelector('#home-grid');
   let shelfScope = null;
-  const shelves = {
-    seasonal: filterByMaturity(homeData.seasonal || []),
-    top: filterByMaturity(homeData.top || []),
-    popular: filterByMaturity(homeData.popular || []),
-    upcoming: filterByMaturity(homeData.upcoming || [])
+
+  const shelfItems = (key) => {
+    if (key === 'fresh') {
+      return (recentData?.results || []).slice(0, 18).map((item) => ({
+        ...item,
+        __fresh: true,
+        ep_num: item.ep_num || 1
+      }));
+    }
+    if (key === 'trending') return filterByMaturity(homeData.trending || []).slice(0, 18);
+    if (key === 'seasonal') return filterByMaturity(homeData.seasonal || []).slice(0, 18);
+    if (key === 'top') return filterByMaturity(homeData.top || []).slice(0, 18);
+    if (key === 'popular') return filterByMaturity(homeData.popular || []).slice(0, 18);
+    if (key === 'upcoming') return filterByMaturity(homeData.upcoming || []).slice(0, 18);
+    return [];
   };
 
   const renderShelf = (key) => {
+    currentTab = key;
     shelfScope?.destroy();
     shelfScope = createScope();
-    discoverGrid.innerHTML = '';
-    const items = (shelves[key] || []).slice(0, 12);
-    items.forEach((anime) => {
-      discoverGrid.appendChild(createAnimeCardElement(anime, shelfScope));
+    grid.innerHTML = '';
+    const items = shelfItems(key);
+    if (!items.length) {
+      grid.innerHTML = `<p class="b-muted">${key === 'fresh' ? 'Loading fresh episodes…' : 'Nothing here yet.'}</p>`;
+      return;
+    }
+    items.forEach((item) => {
+      grid.appendChild(
+        createAnimeCardElement(item, shelfScope, item.__fresh ? {
+          watchDirect: true,
+          epNum: item.ep_num || 1,
+          epBadge: `EP ${item.ep_num || 1}`
+        } : {})
+      );
     });
     hydrateRatingBadges(container);
   };
 
-  scope.tabs(container.querySelector('#home-discover-tabs'), {
-    tab: 'seasonal',
-    secondary: true,
-    items: [
+  mountTabBar(
+    container.querySelector('#home-discover-tabs'),
+    [
+      { name: 'Trending', value: 'trending' },
+      { name: 'Fresh Episodes', value: 'fresh' },
       { name: 'This Season', value: 'seasonal' },
       { name: 'Top Rated', value: 'top' },
-      { name: 'All-Time Popular', value: 'popular' },
       { name: 'Upcoming', value: 'upcoming' }
     ],
-    onchange: (val) => renderShelf(val)
-  });
-  renderShelf('seasonal');
+    'trending',
+    (val) => renderShelf(val)
+  );
+  renderShelf('trending');
+  gridReady = true;
   scope.onCleanup(() => shelfScope?.destroy());
 
-  // 5. Community Discussions Strip — deferred, purely decorative
-  const renderCommunity = (recentThreads) => {
-    if (scope.destroyed || !recentThreads?.length) return;
-    const commSec = container.querySelector('#home-community');
-    const commGrid = container.querySelector('#home-community-grid');
-    commSec.hidden = false;
-    commGrid.innerHTML = recentThreads.slice(0, 6).map((th) => `
-      <a class="b-comm-card" href="${escapeHtml(href(`/watch/${th.anime_id}/${th.ep_num || 1}`))}">
-        <div class="b-comm-head">
-          <span class="b-comm-user">${escapeHtml(th.user.name)}</span>
-          <span class="b-pill b-pill-primary">EP ${escapeHtml(th.ep_num)}</span>
-          <span class="b-comm-time">${escapeHtml(timeAgo(th.created_at))}</span>
-        </div>
-        <p class="b-comm-body">${th.spoiler ? '<em>[Spoiler tagged comment — click to view]</em>' : escapeHtml(th.text || 'Shared a reaction GIF')}</p>
-      </a>
-    `).join('');
-  };
-  threadsPromise.then(renderCommunity);
-
-  // Upgrade Kitsu-fallback rating badges to accurate Jikan TV/MPAA ratings
   hydrateRatingBadges(container);
 }
 
@@ -517,16 +443,13 @@ export async function renderBrowsePage(container, scope, route) {
     <div class="b-page b-browse-page">
       <header class="b-page-header">
         <div>
-          <span class="b-eyebrow">Catalog Explorer</span>
-          <h1>Browse &amp; Search</h1>
+          <h1>Browse Anime</h1>
+          <p class="b-muted" id="browse-status-text">Loading catalog…</p>
         </div>
         <div id="browse-reset-slot"></div>
       </header>
 
-      <section class="b-filter-deck">
-        <div class="b-filter-search-row">
-          <div id="browse-search-field" class="b-filter-search-box"></div>
-        </div>
+      <section class="b-filter-deck" aria-label="Filters">
         <div class="b-filter-selects">
           <div id="browse-sort"></div>
           <div id="browse-format"></div>
@@ -537,11 +460,7 @@ export async function renderBrowsePage(container, scope, route) {
         <div class="b-genre-chips" id="browse-genres"></div>
       </section>
 
-      <div class="b-results-bar">
-        <span id="browse-status-text" class="b-muted">Loading catalog…</span>
-      </div>
-
-      <div class="b-poster-grid" id="browse-grid"></div>
+      <div class="b-poster-grid" id="browse-grid" style="margin-top:1.35rem"></div>
       <div class="b-load-more-wrap" id="browse-more-wrap" hidden>
         <span id="browse-more-btn"></span>
       </div>
@@ -651,25 +570,6 @@ export async function renderBrowsePage(container, scope, route) {
   };
 
   // Mount controls
-  scope.textField(container.querySelector('#browse-search-field'), {
-    label: 'Search anime titles…',
-    value: state.query,
-    leadingIcon: ICONS.search,
-    enter: () => {
-      clearTimeout(debounceTimer);
-      state.page = 1;
-      runSearch(false);
-    },
-    oninput: (val) => {
-      state.query = val;
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        state.page = 1;
-        runSearch(false);
-      }, 320);
-    }
-  });
-
   scope.select(container.querySelector('#browse-sort'), {
     label: 'Sort By',
     value: state.sort,
@@ -770,14 +670,13 @@ export async function renderSchedulePage(container, scope) {
     <div class="b-page b-schedule-page">
       <header class="b-page-header">
         <div>
-          <span class="b-eyebrow">Simulcast Calendar</span>
           <h1>Weekly Schedule</h1>
         </div>
         <div class="b-tz-pill">${svgIcon(ICONS.calendar, 16)} <span id="sched-clock">${escapeHtml(tz)}</span></div>
       </header>
 
       <div class="b-sched-controls">
-        <div id="sched-day-tabs" class="b-tabs-wrap"></div>
+        <div id="sched-day-tabs" class="b-tabbar"></div>
         <div id="sched-type-chips" class="b-chip-row"></div>
       </div>
 
@@ -929,14 +828,15 @@ export async function renderSchedulePage(container, scope) {
     hydrateRatingBadges(container);
   };
 
-  scope.tabs(container.querySelector('#sched-day-tabs'), {
-    tab: selectedDayKey,
-    items: weekDays.map((d) => ({ name: d.label, value: d.key })),
-    onchange: (val) => {
+  mountTabBar(
+    container.querySelector('#sched-day-tabs'),
+    weekDays.map((d) => ({ name: d.label, value: d.key })),
+    selectedDayKey,
+    (val) => {
       selectedDayKey = val;
       renderDayList();
     }
-  });
+  );
 
   renderFilterChips();
   renderDayList();
@@ -998,6 +898,7 @@ export async function renderAnimePage(container, scope, route) {
     NOT_YET_RELEASED: 'Upcoming',
     FINISHED: 'Completed'
   };
+  const epCount = episodes.length || info.total_eps || '?';
 
   container.innerHTML = `
     <div class="b-page b-anime-page">
@@ -1014,8 +915,8 @@ export async function renderAnimePage(container, scope, route) {
               <span class="b-pill b-pill-primary">${escapeHtml(statusMap[info.status] || info.status)}</span>
               <span class="b-pill b-pill-dark">${escapeHtml(info.format || 'TV')}</span>
               ${info.season || info.year ? `<span class="b-pill b-pill-dark">${escapeHtml([info.season, info.year].filter(Boolean).join(' '))}</span>` : ''}
-              <span class="b-pill b-pill-dark">${escapeHtml(episodes.length || info.total_eps || '?')} Episodes · ${escapeHtml(info.duration || 24)}m</span>
-              <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(info.id)}" data-rating-exact="${info.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}>${svgIcon(ICONS.shield, 12)} Rated <span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+              <span class="b-pill b-pill-dark">${escapeHtml(epCount)} Episodes</span>
+              <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(info.id)}" data-rating-exact="${info.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}>${svgIcon(ICONS.shield, 12)} <span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
             </div>
 
             ${info.clear_logo
@@ -1024,46 +925,24 @@ export async function renderAnimePage(container, scope, route) {
             }
             ${altTitle ? `<p class="b-detail-alt">${escapeHtml(altTitle)}</p>` : ''}
 
-            ${!ratingAllowed && ratingLabel ? `
-              <div class="b-rating-warn">
-                ${svgIcon(ICONS.shield, 18)}
-                <span>This title is rated ${escapeHtml(ratingLabel)} and exceeds your maturity setting. Adjust it in the header or Settings.</span>
-              </div>
-            ` : ''}
+            <p class="b-detail-lede">${escapeHtml(info.description || 'No synopsis available.')}</p>
 
             <div class="b-detail-actions">
               <span id="det-watch-btn"></span>
               ${info.trailer_embed ? `<span id="det-trailer-btn"></span>` : ''}
               <span id="det-share-btn"></span>
             </div>
-
-            <div class="b-detail-genres" id="det-genres"></div>
-
-            <div class="b-synopsis-box">
-              <p id="det-desc" class="b-synopsis is-clamped">${escapeHtml(info.description || 'No synopsis available.')}</p>
-              ${(info.description || '').length > 320 ? `<button type="button" class="b-link-btn" id="det-desc-toggle">Read more</button>` : ''}
-            </div>
           </div>
         </div>
       </section>
 
-      ${info.relations?.length ? `
-        <section class="b-section">
-          <div class="b-section-head">
-            <div>
-              <span class="b-eyebrow">Franchise &amp; Chronology</span>
-              <h2>Related Seasons &amp; Movies</h2>
-            </div>
-          </div>
-          <div class="b-poster-grid b-poster-grid-sm" id="det-relations-grid"></div>
-        </section>
-      ` : ''}
+      <nav class="b-tabbar" id="det-tabs" role="tablist" aria-label="Anime sections"></nav>
 
-      <section class="b-section" id="det-episodes-sec">
-        <div class="b-section-head b-ep-header">
+      <section class="b-tab-panel" data-panel="episodes">
+        <div class="b-panel-toolbar">
           <div>
-            <span class="b-eyebrow">Stream</span>
-            <h2>Episodes (${episodes.length})</h2>
+            <h2 class="b-panel-title">Episodes</h2>
+            <p class="b-muted">${escapeHtml(epCount)} available</p>
           </div>
           <div class="b-ep-toolbar">
             <div id="det-ep-search" style="min-width:13rem"></div>
@@ -1074,17 +953,43 @@ export async function renderAnimePage(container, scope, route) {
         <div id="det-ep-container" class="b-ep-grid"></div>
       </section>
 
-      ${info.recommendations?.length ? `
-        <section class="b-section">
-          <div class="b-section-head">
-            <div>
-              <span class="b-eyebrow">Recommendations</span>
-              <h2>More Like This</h2>
-            </div>
+      <section class="b-tab-panel" data-panel="overview" hidden>
+        ${!ratingAllowed && ratingLabel ? `
+          <div class="b-rating-warn" style="margin-bottom:1rem">
+            ${svgIcon(ICONS.shield, 18)}
+            <span>This title is rated ${escapeHtml(ratingLabel)} and exceeds your maturity setting.</span>
           </div>
-          <div class="b-poster-grid" id="det-recs-grid"></div>
-        </section>
-      ` : ''}
+        ` : ''}
+        <div class="b-overview-grid">
+          <div>
+            <h2 class="b-panel-title">Synopsis</h2>
+            <p class="b-synopsis-full">${escapeHtml(info.description || 'No synopsis available.')}</p>
+            <div class="b-detail-genres" id="det-genres" style="margin-top:1rem"></div>
+          </div>
+          <dl class="b-facts">
+            <div><dt>Format</dt><dd>${escapeHtml(info.format || 'TV')}</dd></div>
+            <div><dt>Status</dt><dd>${escapeHtml(statusMap[info.status] || info.status || '—')}</dd></div>
+            <div><dt>Season</dt><dd>${escapeHtml(info.season || '—')} ${escapeHtml(info.year || '')}</dd></div>
+            <div><dt>Episodes</dt><dd>${escapeHtml(epCount)}</dd></div>
+            <div><dt>Runtime</dt><dd>${escapeHtml(info.duration || 24)} min</dd></div>
+            <div><dt>Score</dt><dd>${info.average_score ? `${(info.average_score / 10).toFixed(1)} / 10` : '—'}</dd></div>
+            <div><dt>Rating</dt><dd>${escapeHtml(ratingLabel || 'Not rated')}</dd></div>
+            <div><dt>Year</dt><dd>${escapeHtml(info.year || '—')}</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="b-tab-panel" data-panel="related" hidden>
+        ${info.relations?.length
+          ? `<div class="b-poster-grid" id="det-relations-grid"></div>`
+          : `<p class="b-muted">No related seasons or movies listed.</p>`}
+      </section>
+
+      <section class="b-tab-panel" data-panel="more" hidden>
+        ${info.recommendations?.length
+          ? `<div class="b-poster-grid" id="det-recs-grid"></div>`
+          : `<p class="b-muted">No recommendations yet.</p>`}
+      </section>
     </div>
   `;
 
@@ -1134,21 +1039,39 @@ export async function renderAnimePage(container, scope, route) {
     });
   });
 
-  // Synopsis expand toggle
-  const descToggle = container.querySelector('#det-desc-toggle');
-  const descEl = container.querySelector('#det-desc');
-  descToggle?.addEventListener('click', () => {
-    const clamped = descEl.classList.toggle('is-clamped');
-    descToggle.textContent = clamped ? 'Read more' : 'Show less';
-  });
-
-  // Relations
+  // Relations + recommendations render once, into their own panels
   if (info.relations?.length) {
     const relGrid = container.querySelector('#det-relations-grid');
-    filterByMaturity(info.relations).slice(0, 10).forEach((rel) => {
-      relGrid.appendChild(createAnimeCardElement(rel, scope, { relationBadge: rel.relation_type }));
+    filterByMaturity(info.relations).slice(0, 18).forEach((rel) => {
+      relGrid.appendChild(createAnimeCardElement(rel, scope, {
+        subtitle: rel.relation_type || undefined
+      }));
     });
   }
+  if (info.recommendations?.length) {
+    const recGrid = container.querySelector('#det-recs-grid');
+    filterByMaturity(info.recommendations).slice(0, 18).forEach((rec) => {
+      recGrid.appendChild(createAnimeCardElement(rec, scope));
+    });
+  }
+
+  // ── Section tabs ──
+  const panels = [...container.querySelectorAll('[data-panel]')];
+  const tabDefs = [
+    { value: 'episodes', name: `Episodes (${episodes.length || info.total_eps || '?'})` },
+    { value: 'overview', name: 'Overview' },
+    { value: 'related', name: 'Related' },
+    { value: 'more', name: 'More Like This' }
+  ];
+  mountTabBar(
+    container.querySelector('#det-tabs'),
+    tabDefs,
+    'episodes',
+    (val) => {
+      panels.forEach((p) => { p.hidden = p.dataset.panel !== val; });
+      hydrateRatingBadges(container);
+    }
+  );
 
   // Episodes browser (with range chunks of 50 + search + grid/list toggle)
   const CHUNK = 50;
@@ -1268,7 +1191,7 @@ export async function renderAnimePage(container, scope, route) {
   };
 
   scope.textField(container.querySelector('#det-ep-search'), {
-    label: 'Jump to episode…',
+    label: 'Find episode…',
     value: '',
     leadingIcon: ICONS.search,
     oninput: (val) => {
@@ -1286,14 +1209,6 @@ export async function renderAnimePage(container, scope, route) {
     rangeScope?.destroy();
     modeScope?.destroy();
   });
-
-  // Recommendations
-  if (info.recommendations?.length) {
-    const recGrid = container.querySelector('#det-recs-grid');
-    filterByMaturity(info.recommendations).slice(0, 12).forEach((rec) => {
-      recGrid.appendChild(createAnimeCardElement(rec, scope));
-    });
-  }
 
   hydrateRatingBadges(container);
 }
@@ -1340,19 +1255,20 @@ export async function renderWatchPage(container, scope, route) {
             </div>
           </section>
 
-          <section class="b-watch-meta-card" id="watch-meta-card">
-            <div class="b-shimmer" style="height:5.5rem;border-radius:var(--m3-shape-large)"></div>
+          <nav class="b-tabbar" id="watch-tabs" role="tablist" aria-label="Watch sections"></nav>
+
+          <section class="b-tab-panel" data-wpanel="details">
+            <div class="b-watch-meta-card" id="watch-meta-card">
+              <div class="b-shimmer" style="height:5.5rem;border-radius:var(--m3-shape-large)"></div>
+            </div>
           </section>
 
-          <section class="b-comments-section" id="watch-comments">
-            <div class="b-section-head">
-              <div>
-                <span class="b-eyebrow">Community</span>
-                <h2 id="watch-comments-heading">Episode ${epNum} Discussion</h2>
-              </div>
+          <section class="b-tab-panel" data-wpanel="discussion" hidden>
+            <div class="b-comments-section" id="watch-comments">
+              <h2 class="b-panel-title" id="watch-comments-heading">Episode ${epNum} Discussion</h2>
+              <div class="b-comment-composer" id="comment-composer"></div>
+              <div class="b-comment-list" id="comment-list"></div>
             </div>
-            <div class="b-comment-composer" id="comment-composer"></div>
-            <div class="b-comment-list" id="comment-list"></div>
           </section>
         </div>
 
@@ -1822,6 +1738,20 @@ export async function renderWatchPage(container, scope, route) {
   };
   renderMetaCard();
 
+  // Desktop tabs under the player instead of stacking everything vertically
+  const watchPanels = [...container.querySelectorAll('[data-wpanel]')];
+  mountTabBar(
+    container.querySelector('#watch-tabs'),
+    [
+      { name: 'Details', value: 'details' },
+      { name: 'Discussion', value: 'discussion' }
+    ],
+    'details',
+    (val) => {
+      watchPanels.forEach((p) => { p.hidden = p.dataset.wpanel !== val; });
+    }
+  );
+
   // ───────── Episode Comments / Discussions ─────────
   await mountCommentsSection(container, scope, animeId, epNum);
 
@@ -1852,7 +1782,7 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
     <div class="b-cm-footer">
       <label class="b-switch-label"><span id="cm-spoiler-sw"></span> <span>Spoiler</span></label>
       <span id="cm-gif-btn"></span>
-      <span class="b-muted b-hide-xs" style="font-size:0.78rem">Tip: write <code>04:20</code> for clickable timestamps</span>
+      <span class="b-muted" style="font-size:0.78rem">Tip: write <code>04:20</code> for clickable timestamps</span>
       <span id="cm-submit-btn" style="margin-left:auto"></span>
     </div>
   `;
@@ -2072,7 +2002,6 @@ export async function renderHistoryPage(container, scope) {
     <div class="b-page b-history-page">
       <header class="b-page-header">
         <div>
-          <span class="b-eyebrow">Playback Log</span>
           <h1>Watch History</h1>
         </div>
         <div id="hist-clear-slot"></div>
@@ -2225,8 +2154,7 @@ export async function renderSettingsPage(container, scope) {
       <div class="b-page b-settings-page">
         <header class="b-page-header">
           <div>
-            <span class="b-eyebrow">Preferences</span>
-            <h1>Settings</h1>
+              <h1>Settings</h1>
           </div>
           <div id="set-reset-btn"></div>
         </header>
@@ -2420,7 +2348,6 @@ export async function renderNotificationsPage(container, scope) {
     <div class="b-page b-notifications-page">
       <header class="b-page-header">
         <div>
-          <span class="b-eyebrow">Release Feed</span>
           <h1>Notifications</h1>
         </div>
         <div id="notif-sched-btn"></div>

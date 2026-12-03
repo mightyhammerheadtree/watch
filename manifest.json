@@ -1,12 +1,12 @@
 {
   "name": "b-anime",
   "short_name": "b-anime",
-  "description": "Stream anime in HD with subbed and dubbed episodes on b-anime — fast, clean Material 3 interface.",
+  "description": "Stream anime in HD with subbed and dubbed episodes on b-anime \u2014 fast, clean Material 3 interface.",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",
-  "theme_color": "#14100C",
-  "background_color": "#14100C",
+  "theme_color": "#000000",
+  "background_color": "#000000",
   "icons": [
     {
       "src": "./favicon.svg",

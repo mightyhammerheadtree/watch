@@ -1441,7 +1441,7 @@ export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'be
     };
   }
 
-  // zoro (with b-anime mango orange primary color #ffb74d)
+  // zoro (embed tinted to the monochrome white accent)
   const malId = await getMalIdFromAnimeId(animeId);
   const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
   const src = malId ? 'mal' : 'anilist';
@@ -1450,7 +1450,7 @@ export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'be
     ok: true,
     server: 'zoro',
     mode: 'iframe',
-    url: `https://zokoanime.video/stream/${src}/${encodeURIComponent(targetId)}/${epNum}/${track}?color=ffb74d`
+    url: `https://zokoanime.video/stream/${src}/${encodeURIComponent(targetId)}/${epNum}/${track}?color=ffffff`
   };
 }
 

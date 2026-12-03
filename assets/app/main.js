@@ -1,5 +1,5 @@
 /**
- * b-anime — Application Bootstrap, Adaptive M3 Shell (NavCMLX), Instant Search & Route Dispatcher
+ * b-anime — Desktop application shell: top-bar navigation, instant search, route dispatch
  */
 import { ICONS, svgIcon } from './icons.js';
 import {
@@ -17,7 +17,7 @@ import {
   getTitle,
   subscribe
 } from './state.js';
-import { getRandomAnime, searchAnime } from './engine.js';
+import { searchAnime } from './engine.js';
 import { href, initRouter, navigate, onRouteChange } from './router.js';
 import {
   renderAnimePage,
@@ -30,8 +30,6 @@ import {
   renderSettingsPage,
   renderWatchPage
 } from './pages.js';
-
-const { NavCMLX, NavCMLXItem } = M3;
 
 initSnackbar();
 
@@ -46,67 +44,35 @@ function syncWispSetting() {
 syncWispSetting();
 subscribe('settings', syncWispSetting);
 
-const shellNavHost = document.getElementById('b-anime-nav');
+const navHost = document.getElementById('top-nav');
 const viewHost = document.getElementById('b-anime-view');
-const randomSlot = document.getElementById('top-random-slot');
 const notifSlot = document.getElementById('top-notif-slot');
 const maturitySlot = document.getElementById('top-maturity-slot');
 const searchInput = document.getElementById('top-search-input');
 const searchDropdown = document.getElementById('top-search-dropdown');
-const searchClearBtn = document.getElementById('top-search-clear');
 
-// ───────── Adaptive Navigation Rail / Bar / Drawer (m3svelte.js NavCMLX) ─────────
+// ───────── Top-Bar Primary Navigation (desktop only) ─────────
 const NAV_ITEMS = [
-  { id: 'home', text: 'Home', path: '/', icon: ICONS.home },
-  { id: 'browse', text: 'Browse', path: '/browse', icon: ICONS.explore },
-  { id: 'schedule', text: 'Schedule', path: '/schedule', icon: ICONS.calendar },
-  { id: 'history', text: 'History', path: '/history', icon: ICONS.history },
-  { id: 'settings', text: 'Settings', path: '/settings', icon: ICONS.settings }
+  { id: 'home', text: 'Home', path: '/' },
+  { id: 'browse', text: 'Browse', path: '/browse' },
+  { id: 'schedule', text: 'Schedule', path: '/schedule' },
+  { id: 'history', text: 'History', path: '/history' },
+  { id: 'settings', text: 'Settings', path: '/settings' }
 ];
 
-let navScope = null;
 let currentNavKey = '';
-
-function mountAdaptiveNav(activeRouteName) {
+function renderTopNav(activeRouteName) {
   const mappedKey = (activeRouteName === 'anime' || activeRouteName === 'watch') ? 'browse' : activeRouteName;
-  if (mappedKey === currentNavKey && navScope) return;
+  if (mappedKey === currentNavKey || !navHost) return;
   currentNavKey = mappedKey;
-
-  navScope?.destroy();
-  navScope = createScope();
-  shellNavHost.innerHTML = '';
-
-  navScope.mount(NavCMLX, shellNavHost, {
-    variant: 'auto',
-    children: childrenMountSnippet((el, sub) => {
-      NAV_ITEMS.forEach((item) => {
-        sub.mount(NavCMLXItem, el, {
-          variant: 'auto',
-          icon: item.icon,
-          text: item.text,
-          selected: item.id === mappedKey,
-          href: href(item.path)
-        });
-      });
-    })
-  });
+  navHost.innerHTML = NAV_ITEMS.map((item) => `
+    <a class="b-topnav-link${item.id === mappedKey ? ' is-active' : ''}" href="${escapeHtml(href(item.path))}"
+       ${item.id === mappedKey ? 'aria-current="page"' : ''}>${item.text}</a>
+  `).join('');
 }
 
 // ───────── Top App Bar Controls (Random, Notifications, Maturity Rating) ─────────
 const topScope = createScope();
-
-topScope.button(randomSlot, {
-  label: 'Surprise',
-  icon: ICONS.shuffle,
-  variant: 'tonal',
-  size: 'xs',
-  title: 'Watch a random anime',
-  onclick: async () => {
-    toast('Picking a random anime…');
-    const id = await getRandomAnime();
-    navigate(`/anime/${id}`);
-  }
-});
 
 topScope.button(notifSlot, {
   icon: ICONS.notifications,
@@ -152,7 +118,6 @@ if (searchInput) {
 
   searchInput.addEventListener('input', () => {
     const val = searchInput.value.trim();
-    if (searchClearBtn) searchClearBtn.hidden = !val;
     clearTimeout(searchTimer);
     if (val.length < 2) {
       closeSearchDropdown();
@@ -194,15 +159,9 @@ if (searchInput) {
       navigate(val ? `/browse?q=${encodeURIComponent(val)}` : '/browse');
     } else if (e.key === 'Escape') {
       closeSearchDropdown();
-      searchInput.blur();
+      if (searchInput.value) searchInput.value = '';
+      else searchInput.blur();
     }
-  });
-
-  searchClearBtn?.addEventListener('click', () => {
-    searchInput.value = '';
-    searchClearBtn.hidden = true;
-    closeSearchDropdown();
-    searchInput.focus();
   });
 
   document.addEventListener('click', (e) => {
@@ -226,7 +185,7 @@ let pageScope = null;
 
 onRouteChange(async (route) => {
   closeSearchDropdown();
-  mountAdaptiveNav(route.name);
+  renderTopNav(route.name);
 
   pageScope?.destroy();
   pageScope = createScope();

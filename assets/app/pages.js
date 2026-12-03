@@ -112,27 +112,6 @@ function mountTabBar(navEl, items, activeValue, onChange) {
   return paint;
 }
 
-function openTrailerDialog(anime) {
-  if (!anime?.trailer_embed) {
-    toast('No trailer available for this title');
-    return;
-  }
-  openM3Dialog({
-    headline: `${getTitle(anime)} — Trailer`,
-    icon: ICONS.movie,
-    renderBody: (el) => {
-      el.innerHTML = `
-        <div class="b-trailer-box">
-          <iframe src="${escapeHtml(anime.trailer_embed)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
-        </div>
-      `;
-    },
-    renderButtons: (el, scope, close) => {
-      scope.button(el, { label: 'Close', variant: 'tonal', onclick: close });
-    }
-  });
-}
-
 // ═══════════════════════════════════════════════════════════════════════════
 // 1. HOME VIEW
 // ═══════════════════════════════════════════════════════════════════════════
@@ -279,7 +258,6 @@ export async function renderHomePage(container, scope) {
         <div class="b-hero-actions">
           <span id="hero-watch"></span>
           <span id="hero-details"></span>
-          ${item.trailer_embed ? `<span id="hero-trailer"></span>` : ''}
         </div>
       </div>
 
@@ -309,16 +287,6 @@ export async function renderHomePage(container, scope) {
       size: 'm',
       href: href(`/anime/${item.id}`)
     });
-
-    if (item.trailer_embed) {
-      heroScope.button(heroContainer.querySelector('#hero-trailer'), {
-        label: 'Trailer',
-        icon: ICONS.movie,
-        variant: 'text',
-        size: 'm',
-        onclick: () => openTrailerDialog(item)
-      });
-    }
 
     heroScope.button(heroContainer.querySelector('#hero-prev'), {
       icon: ICONS.chevronLeft,
@@ -929,7 +897,6 @@ export async function renderAnimePage(container, scope, route) {
 
             <div class="b-detail-actions">
               <span id="det-watch-btn"></span>
-              ${info.trailer_embed ? `<span id="det-trailer-btn"></span>` : ''}
               <span id="det-share-btn"></span>
             </div>
           </div>
@@ -1002,16 +969,6 @@ export async function renderAnimePage(container, scope, route) {
     href: href(`/watch/${info.id}/${resumeEp}`)
   });
 
-  if (info.trailer_embed) {
-    scope.button(container.querySelector('#det-trailer-btn'), {
-      label: 'Trailer',
-      icon: ICONS.movie,
-      variant: 'outlined',
-      size: 'm',
-      onclick: () => openTrailerDialog(info)
-    });
-  }
-
   scope.button(container.querySelector('#det-share-btn'), {
     icon: ICONS.share,
     variant: 'text',
@@ -1040,29 +997,36 @@ export async function renderAnimePage(container, scope, route) {
   });
 
   // Relations + recommendations render once, into their own panels
-  if (info.relations?.length) {
+  const relatedItems = filterByMaturity(info.relations).slice(0, 18);
+  const recommendedItems = filterByMaturity(info.recommendations).slice(0, 18);
+  if (relatedItems.length) {
     const relGrid = container.querySelector('#det-relations-grid');
-    filterByMaturity(info.relations).slice(0, 18).forEach((rel) => {
+    relatedItems.forEach((rel) => {
       relGrid.appendChild(createAnimeCardElement(rel, scope, {
-        subtitle: rel.relation_type || undefined
+        relationBadge: rel.relation_type || undefined
       }));
     });
   }
-  if (info.recommendations?.length) {
+  if (recommendedItems.length) {
     const recGrid = container.querySelector('#det-recs-grid');
-    filterByMaturity(info.recommendations).slice(0, 18).forEach((rec) => {
+    recommendedItems.forEach((rec) => {
       recGrid.appendChild(createAnimeCardElement(rec, scope));
     });
   }
 
-  // ── Section tabs ──
-  const panels = [...container.querySelectorAll('[data-panel]')];
+  // ── Section tabs (only show sections that actually have content) ──
   const tabDefs = [
     { value: 'episodes', name: `Episodes (${episodes.length || info.total_eps || '?'})` },
     { value: 'overview', name: 'Overview' },
-    { value: 'related', name: 'Related' },
-    { value: 'more', name: 'More Like This' }
+    ...(relatedItems.length ? [{ value: 'related', name: `Related (${relatedItems.length})` }] : []),
+    ...(recommendedItems.length ? [{ value: 'more', name: 'More Like This' }] : [])
   ];
+  const panels = [...container.querySelectorAll('[data-panel]')]
+    .filter((p) => tabDefs.some((t) => t.value === p.dataset.panel));
+  // Drop panels/tabs that have no data at all
+  container.querySelectorAll('[data-panel]').forEach((p) => {
+    if (!panels.includes(p)) p.remove();
+  });
   mountTabBar(
     container.querySelector('#det-tabs'),
     tabDefs,

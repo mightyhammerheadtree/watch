@@ -9,14 +9,11 @@
 import { ICONS, svgIcon } from './icons.js';
 import {
   M3,
-  createChipRow,
   createScope,
   createCardElement,
   createCardSkeleton,
   createEmptyState,
   createInfoRow,
-  createRail,
-  createRailSkeleton,
   escapeHtml,
   mountM3Tabs,
   openM3Dialog,
@@ -79,13 +76,9 @@ function mountCinemaHero(host, items, scope) {
         <div class="z-hero-art" style="background-image:url('${escapeHtml(backdropOf(item))}')"></div>
         <div class="z-hero-scrim"></div>
         <div class="z-hero-copy">
-          <p class="z-hero-eyebrow">${svgIcon(ICONS.localMovies, 16)} Featured on zoobra</p>
           <h1 class="z-hero-title">${escapeHtml(item.title?.english || 'Untitled')}</h1>
           <div class="z-hero-meta">
-            ${item.average_score ? `<span class="z-chip z-chip--score">${svgIcon(ICONS.star, 13)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
-            <span class="z-chip">${escapeHtml(item.kind === 'tv' ? 'Series' : 'Movie')}</span>
-            ${item.year ? `<span class="z-chip">${escapeHtml(item.year)}</span>` : ''}
-            ${item.rating_tv ? `<span class="z-chip z-chip--rating">${escapeHtml(item.rating_tv)}</span>` : ''}
+            ${[item.average_score ? (item.average_score / 10).toFixed(1) : '', item.kind === 'tv' ? 'Series' : 'Movie', item.year ? String(item.year) : '', item.rating_tv || ''].filter(Boolean).map((m) => `<span>${escapeHtml(m)}</span>`).join('')}
           </div>
           <p class="z-hero-desc">${escapeHtml(item.description || 'Stream movies and TV shows in one place.')}</p>
           <div class="z-hero-actions">
@@ -94,10 +87,6 @@ function mountCinemaHero(host, items, scope) {
           </div>
         </div>
         <div class="z-hero-controls">
-          <span class="z-hero-arrows">
-            <span class="z-hero-prev"></span>
-            <span class="z-hero-next"></span>
-          </span>
           <div class="z-hero-dots">
             ${items.map((_, i) => `<button type="button" class="z-hero-dot${i === index ? ' is-active' : ''}" data-slide="${i}" aria-label="Featured title ${i + 1}" aria-current="${i === index ? 'true' : 'false'}"></button>`).join('')}
           </div>
@@ -108,7 +97,6 @@ function mountCinemaHero(host, items, scope) {
     const go = () => navigate(href(`/${item.kind}/${item.id}`));
     heroScope.button($(host, '.z-hero-details'), {
       label: 'Details',
-      icon: ICONS.info,
       variant: 'filled',
       size: 'm',
       onclick: go
@@ -118,28 +106,13 @@ function mountCinemaHero(host, items, scope) {
     heroScope.button($(host, '.z-hero-list'), {
       label: listed ? 'In My List' : 'My List',
       icon: listed ? ICONS.check : ICONS.add,
-      variant: 'tonal',
+      variant: 'outlined',
       size: 'm',
       onclick: () => {
         const added = toggleMyList({ ...myListEntryFromInfo(item) });
         toast(added ? 'Added to My List' : 'Removed from My List');
         paint(index);
       }
-    });
-
-    heroScope.button($(host, '.z-hero-prev'), {
-      icon: ICONS.chevronLeft,
-      variant: 'tonal',
-      size: 'xs',
-      title: 'Previous featured title',
-      onclick: () => paint(index - 1)
-    });
-    heroScope.button($(host, '.z-hero-next'), {
-      icon: ICONS.chevronRight,
-      variant: 'tonal',
-      size: 'xs',
-      title: 'Next featured title',
-      onclick: () => paint(index + 1)
     });
 
     host.querySelectorAll('[data-slide]').forEach((dot) => {
@@ -166,19 +139,57 @@ export async function renderCinemaHomePage(container, scope) {
   container.innerHTML = `
     <div class="z-page z-cinema-home">
       <div id="cine-hero"><section class="z-hero-skeleton b-shimmer"></section></div>
-      <div class="z-rail-stack" id="cine-rails">${createRailSkeleton('Trending this week').outerHTML}</div>
+
+      <section class="b-section" id="cine-mylist" hidden>
+        <div class="b-section-head">
+          <h2>My List</h2>
+          <a class="z-link" href="${href('/movies/list')}">View all</a>
+        </div>
+        <div class="z-grid" id="cine-mylist-grid"></div>
+      </section>
+
+      <section class="b-section" id="cine-recent" hidden>
+        <div class="b-section-head"><h2>Pick up where you left off</h2></div>
+        <div class="z-grid" id="cine-recent-grid"></div>
+      </section>
+
+      <section class="b-section">
+        <div class="b-section-head"><h2>Discover</h2></div>
+        <nav class="z-tabs" id="cine-tabs" aria-label="Discover shelves"></nav>
+        <div class="z-grid" id="cine-grid" aria-live="polite"></div>
+      </section>
     </div>
   `;
 
-  const railsHost = $(container, '#cine-rails');
+  const heroHost = $(container, '#cine-hero');
+  const tabsHost = $(container, '#cine-tabs');
+  const grid = $(container, '#cine-grid');
+  for (let i = 0; i < 12; i += 1) grid.appendChild(createCardSkeleton());
+
+  // My List + recently viewed stay, but as calm grids.
+  const mylist = getMyList().filter((x) => x.kind === 'movie' || x.kind === 'tv');
+  const mylistSection = $(container, '#cine-mylist');
+  if (mylist.length) {
+    mylistSection.hidden = false;
+    mylist.slice(0, 8).forEach((item) => $(container, '#cine-mylist-grid').appendChild(createCardElement(item, scope)));
+  }
+
+  const recent = getMovieHistory().slice(0, 8);
+  const recentSection = $(container, '#cine-recent');
+  if (recent.length) {
+    recentSection.hidden = false;
+    recent.forEach((item) => $(container, '#cine-recent-grid').appendChild(createCardElement(item, scope)));
+  }
+
   let data;
   try {
     data = await getCinemaHome();
   } catch (err) {
     console.error('[zoobra] cinema home', err);
-    $(container, '#cine-hero').innerHTML = '';
-    railsHost.innerHTML = '';
-    createEmptyState(railsHost, {
+    heroHost.innerHTML = '';
+    tabsHost.hidden = true;
+    grid.innerHTML = '';
+    createEmptyState(grid, {
       icon: ICONS.warning,
       title: 'Cinema catalogue is offline',
       body: 'We could not reach TMDB. Check your connection and try again.',
@@ -189,79 +200,43 @@ export async function renderCinemaHomePage(container, scope) {
   }
   if (scope.destroyed) return;
 
-  const heroHost = $(container, '#cine-hero');
-  if (data.hero?.length) {
-    mountCinemaHero(heroHost, filterByMaturity(data.hero), scope);
+  if (data.hero?.length) mountCinemaHero(heroHost, filterByMaturity(data.hero), scope);
+  else heroHost.innerHTML = '';
+
+  const get = (key) => filterByMaturity(data.rows?.find((r) => r.key === key)?.items || []);
+  const shelves = [
+    { value: 'trending', name: 'Trending', items: get('trending') },
+    { value: 'movies_popular', name: 'Popular movies', items: get('movies_popular') },
+    { value: 'tv_popular', name: 'Popular series', items: get('tv_popular') },
+    { value: 'movies_top', name: 'Top rated', items: get('movies_top') },
+    { value: 'movies_now', name: 'In theatres', items: get('movies_now') },
+    { value: 'tv_airing', name: 'Airing', items: get('tv_airing') },
+    { value: 'movies_upcoming', name: 'Coming soon', items: get('movies_upcoming') }
+  ].filter((shelf) => shelf.items.length);
+
+  let active = shelves[0]?.value || '';
+  const renderShelf = (key) => {
+    if (scope.destroyed) return;
+    const shelf = shelves.find((s) => s.value === key) || shelves[0];
+    if (!shelf) {
+      grid.innerHTML = '';
+      createEmptyState(grid, { title: 'Nothing to show yet', body: 'TMDB did not return anything for this shelf.' }, scope);
+      return;
+    }
+    active = shelf.value;
+    grid.innerHTML = '';
+    shelf.items.slice(0, 18).forEach((item) => grid.appendChild(createCardElement(item, scope)));
+  };
+
+  let tabsCleanup = null;
+  if (shelves.length) {
+    tabsCleanup = mountM3Tabs(tabsHost, scope, shelves.map((s) => ({ value: s.value, name: s.name })), active, renderShelf);
+    renderShelf(active);
   } else {
-    heroHost.innerHTML = '';
+    tabsHost.hidden = true;
+    renderShelf('');
   }
-
-  railsHost.innerHTML = '';
-  const rows = data.rows;
-
-  // My List first when it has entries — cinema's "continue watching".
-  const mylist = getMyList().filter((x) => x.kind === 'movie' || x.kind === 'tv');
-  if (mylist.length) {
-    railsHost.appendChild(createRail({
-      title: 'My List',
-      subtitle: `${mylist.length} saved`,
-      items: mylist,
-      seeAllHref: href('/movies/list'),
-      scope
-    }));
-  }
-
-  const recentlyViewed = getMovieHistory().slice(0, 12);
-  if (recentlyViewed.length) {
-    railsHost.appendChild(createRail({
-      title: 'Pick up where you left off',
-      items: recentlyViewed,
-      scope
-    }));
-  }
-
-  const get = (key) => filterByMaturity(rows.find((r) => r.key === key)?.items || []);
-
-  const trending = get('trending');
-  if (trending.length) {
-    railsHost.appendChild(createRail({ title: 'Trending this week', items: trending, scope }));
-    railsHost.appendChild(createRail({
-      title: 'Top 10 today',
-      subtitle: 'Most watched on zoobra right now',
-      items: trending.slice(0, 10),
-      ranked: true,
-      scope
-    }));
-  }
-
-  const defs = [
-    ['movies_popular', 'Popular movies', '/movies/browse?kind=movie'],
-    ['tv_popular', 'Popular series', '/movies/browse?kind=tv'],
-    ['movies_now', 'In theatres now', '/movies/browse?kind=movie&sort=newest'],
-    ['tv_airing', 'Airing this week', '/movies/browse?kind=tv&sort=newest'],
-    ['movies_top', 'Top rated movies', '/movies/browse?kind=movie&sort=rating'],
-    ['tv_top', 'Top rated series', '/movies/browse?kind=tv&sort=rating'],
-    ['movies_upcoming', 'Coming soon', '/movies/browse?kind=movie&sort=newest']
-  ];
-
-  defs.forEach(([key, title, seeAll]) => {
-    const items = get(key);
-    if (items.length) railsHost.appendChild(createRail({ title, items, seeAllHref: href(seeAll), scope }));
-  });
-
-  // Genre shortcuts — chips are real m3svelte Chips.
-  const chipsSection = document.createElement('section');
-  chipsSection.className = 'z-rail z-rail--chips';
-  chipsSection.innerHTML = `
-    <div class="z-rail-head"><div class="z-rail-heading"><h2 class="z-rail-title">Browse by genre</h2></div></div>
-    <div class="z-chip-row" id="cine-genres"></div>
-  `;
-  railsHost.appendChild(chipsSection);
-  const genres = await getCinemaGenres();
-  if (scope.destroyed) return;
-  createChipRow($(chipsSection, '#cine-genres'), scope, (genres.movies || []).slice(0, 14), {
-    onSelect: (id) => navigate(href(`/movies/browse?kind=movie&genre=${encodeURIComponent(id)}`))
-  });
+  scope.onCleanup(() => tabsCleanup?.());
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -373,7 +348,7 @@ export async function renderCinemaBrowsePage(container, scope, route) {
   scope.button(cineToggleSlot, {
     label: 'Filters',
     icon: ICONS.tune,
-    variant: 'tonal',
+    variant: 'outlined',
     size: 'xs',
     onclick: () => {
       const open = cineBar.classList.toggle('is-open');
@@ -518,18 +493,14 @@ export async function renderCinemaTitlePage(container, scope, route) {
         <div class="z-title-hero-scrim"></div>
         <div class="z-title-hero-inner">
           <div class="z-title-poster">
-            ${posterOf(info) ? `<img src="${escapeHtml(posterOf(info))}" alt="" />` : `<span>${cloverSvg(40)}</span>`}
+            ${posterOf(info) ? `<img src="${escapeHtml(posterOf(info))}" alt="" />` : ''}
           </div>
           <div class="z-title-copy">
-            <p class="z-eyebrow">${escapeHtml(info.kind === 'tv' ? 'Series' : 'Movie')}${info.year ? ` · ${escapeHtml(info.year)}` : ''}${runtimeText ? ` · ${escapeHtml(runtimeText)}` : ''}</p>
             <h1>${escapeHtml(info.title.english)}</h1>
+            <p class="z-hero-meta">
+              ${[info.kind === 'tv' ? 'Series' : 'Movie', info.year ? String(info.year) : '', runtimeText, info.average_score ? (info.average_score / 10).toFixed(1) : '', info.rating_tv || '', info.status_text || ''].filter(Boolean).map((m) => `<span>${escapeHtml(m)}</span>`).join('')}
+            </p>
             ${info.tagline ? `<p class="z-title-tagline">${escapeHtml(info.tagline)}</p>` : ''}
-            <div class="z-title-badges">
-              ${info.average_score ? `<span class="z-chip z-chip--score">${svgIcon(ICONS.star, 13)} ${(info.average_score / 10).toFixed(1)}</span>` : ''}
-              ${info.rating_tv ? `<span class="z-chip z-chip--rating">${escapeHtml(info.rating_tv)}</span>` : ''}
-              ${info.status_text ? `<span class="z-chip">${escapeHtml(info.status_text)}</span>` : ''}
-              ${info.vote_count ? `<span class="z-chip">${Number(info.vote_count).toLocaleString()} votes</span>` : ''}
-            </div>
             <p class="z-title-desc">${escapeHtml(info.description || 'No synopsis yet.')}</p>
             <div class="z-title-actions" id="cine-title-actions"></div>
           </div>
@@ -559,7 +530,7 @@ export async function renderCinemaTitlePage(container, scope, route) {
           </section>` : ''}
 
         <section class="z-title-panel" data-zpanel="more" hidden>
-          <div class="z-rail-stack" id="cine-more"></div>
+          <div class="z-grid" id="cine-more"></div>
         </section>
       </div>
     </article>
@@ -587,7 +558,7 @@ export async function renderCinemaTitlePage(container, scope, route) {
   scope.button(actions, {
     label: listed ? 'In My List' : 'My List',
     icon: listed ? ICONS.check : ICONS.add,
-    variant: 'tonal',
+    variant: 'outlined',
     size: 'm',
     onclick: () => {
       const added = toggleMyList(myListEntryFromInfo(info));
@@ -614,18 +585,18 @@ export async function renderCinemaTitlePage(container, scope, route) {
   // ── Facts (M3 ListItems) ──
   const facts = $(container, '#cine-facts');
   const factRows = [
-    ['Release', info.release_date || '—', ICONS.calendar],
-    ['Runtime', runtimeText || '—', ICONS.tune],
-    ['Status', info.status_text || '—', ICONS.info]
+    ['Release', info.release_date || '—'],
+    ['Runtime', runtimeText || '—'],
+    ['Status', info.status_text || '—']
   ];
-  if (info.kind === 'tv' && info.network) factRows.push(['Network', info.network, ICONS.tv]);
-  if (info.crew?.director) factRows.push(['Director', info.crew.director, ICONS.person]);
-  if (info.crew?.creator) factRows.push(['Creator', info.crew.creator, ICONS.person]);
-  if (info.genres.length) factRows.push(['Genres', info.genres.join(' · '), ICONS.tune]);
-  if (info.original_language) factRows.push(['Language', info.original_language.toUpperCase(), ICONS.info]);
+  if (info.kind === 'tv' && info.network) factRows.push(['Network', info.network]);
+  if (info.crew?.director) factRows.push(['Director', info.crew.director]);
+  if (info.crew?.creator) factRows.push(['Creator', info.crew.creator]);
+  if (info.genres.length) factRows.push(['Genres', info.genres.join(' · ')]);
+  if (info.original_language) factRows.push(['Language', info.original_language.toUpperCase()]);
 
-  factRows.forEach(([headline, supporting, icon]) => {
-    createInfoRow(facts, scope, { icon, headline, supporting });
+  factRows.forEach(([headline, supporting]) => {
+    createInfoRow(facts, scope, { headline, supporting });
   });
 
   // ── Providers (real links) ──
@@ -752,9 +723,15 @@ export async function renderCinemaTitlePage(container, scope, route) {
   const moreHost = $(container, '#cine-more');
   const similar = filterByMaturity(info.similar);
   const recs = filterByMaturity(info.recommendations);
-  if (similar.length) moreHost.appendChild(createRail({ title: 'Similar titles', items: similar, scope }));
-  if (recs.length) moreHost.appendChild(createRail({ title: 'Recommended for you', items: recs, scope }));
-  if (!similar.length && !recs.length) {
+  const seen = new Set();
+  const more = [...similar, ...recs].filter((item) => {
+    const key = `${item.kind || 'movie'}-${item.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  more.slice(0, 18).forEach((item) => moreHost.appendChild(createCardElement(item, scope)));
+  if (!more.length) {
     createEmptyState(moreHost, {
       icon: ICONS.search,
       title: 'No close matches yet',
@@ -800,7 +777,10 @@ export async function renderCinemaListPage(container, scope) {
         <div class="z-page-head-actions" id="list-actions"></div>
       </header>
       <div class="z-grid" id="list-grid"></div>
-      <div class="z-rail-stack" id="list-more"></div>
+      <section class="b-section" id="list-recent" hidden>
+        <div class="b-section-head"><h2>Recently viewed</h2></div>
+        <div class="z-grid" id="list-more"></div>
+      </section>
     </div>
   `;
 
@@ -831,6 +811,7 @@ export async function renderCinemaListPage(container, scope) {
   // Recently viewed cinema titles
   const recent = getMovieHistory().filter((x) => !items.some((i) => String(i.id) === String(x.id) && i.kind === x.kind));
   if (recent.length) {
-    $(container, '#list-more').appendChild(createRail({ title: 'Recently viewed', items: recent, scope }));
+    $(container, '#list-recent').hidden = false;
+    recent.slice(0, 18).forEach((item) => $(container, '#list-more').appendChild(createCardElement(item, scope)));
   }
 }

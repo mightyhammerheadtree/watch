@@ -6,14 +6,12 @@
  * here is a real m3svelte component (Card, Button, Tabs, Chip, Select,
  * ListItem, Dialog) or links to something that exists — no placeholder buttons.
  */
-import { ICONS, svgIcon } from './icons.js';
 import {
   M3,
   createScope,
   createCardElement,
   createCardSkeleton,
   createEmptyState,
-  createInfoRow,
   escapeHtml,
   mountM3Tabs,
   openM3Dialog,
@@ -25,20 +23,17 @@ import {
   getCinemaHome,
   getCinemaInfo,
   getCinemaSeason,
+  historyEntryFromInfo,
   mapTmdbItem,
-  myListEntryFromInfo,
   searchCinema
 } from './movies.js';
 import {
-  filterByMaturity,
+  asList,
   getMovieHistory,
-  getMyList,
-  isInMyList,
-  pushMovieHistory,
-  toggleMyList
+  pushMovieHistory
 } from './state.js';
 import { href, navigate } from './router.js';
-import { cloverSvg, setTitle } from './theme.js';
+import { setTitle } from './theme.js';
 
 const $ = (root, sel) => root.querySelector(sel);
 
@@ -78,12 +73,11 @@ function mountCinemaHero(host, items, scope) {
         <div class="z-hero-copy">
           <h1 class="z-hero-title">${escapeHtml(item.title?.english || 'Untitled')}</h1>
           <div class="z-hero-meta">
-            ${[item.average_score ? (item.average_score / 10).toFixed(1) : '', item.kind === 'tv' ? 'Series' : 'Movie', item.year ? String(item.year) : '', item.rating_tv || ''].filter(Boolean).map((m) => `<span>${escapeHtml(m)}</span>`).join('')}
+            ${[item.average_score ? (item.average_score / 10).toFixed(1) : '', item.kind === 'tv' ? 'Series' : 'Movie', item.year ? String(item.year) : '', item.rating_tv || 'Not rated'].filter(Boolean).map((m) => `<span>${escapeHtml(m)}</span>`).join('')}
           </div>
           <p class="z-hero-desc">${escapeHtml(item.description || 'Stream movies and TV shows in one place.')}</p>
           <div class="z-hero-actions">
             <span class="z-hero-details"></span>
-            <span class="z-hero-list"></span>
           </div>
         </div>
         <div class="z-hero-controls">
@@ -100,19 +94,6 @@ function mountCinemaHero(host, items, scope) {
       variant: 'filled',
       size: 'm',
       onclick: go
-    });
-
-    const listed = isInMyList(item.kind, item.id);
-    heroScope.button($(host, '.z-hero-list'), {
-      label: listed ? 'In My List' : 'My List',
-      icon: listed ? ICONS.check : ICONS.add,
-      variant: 'outlined',
-      size: 'm',
-      onclick: () => {
-        const added = toggleMyList({ ...myListEntryFromInfo(item) });
-        toast(added ? 'Added to My List' : 'Removed from My List');
-        paint(index);
-      }
     });
 
     host.querySelectorAll('[data-slide]').forEach((dot) => {
@@ -140,14 +121,6 @@ export async function renderCinemaHomePage(container, scope) {
     <div class="z-page z-cinema-home">
       <div id="cine-hero"><section class="z-hero-skeleton b-shimmer"></section></div>
 
-      <section class="b-section" id="cine-mylist" hidden>
-        <div class="b-section-head">
-          <h2>My List</h2>
-          <a class="z-link" href="${href('/movies/list')}">View all</a>
-        </div>
-        <div class="z-grid" id="cine-mylist-grid"></div>
-      </section>
-
       <section class="b-section" id="cine-recent" hidden>
         <div class="b-section-head"><h2>Pick up where you left off</h2></div>
         <div class="z-grid" id="cine-recent-grid"></div>
@@ -166,14 +139,6 @@ export async function renderCinemaHomePage(container, scope) {
   const grid = $(container, '#cine-grid');
   for (let i = 0; i < 12; i += 1) grid.appendChild(createCardSkeleton());
 
-  // My List + recently viewed stay, but as calm grids.
-  const mylist = getMyList().filter((x) => x.kind === 'movie' || x.kind === 'tv');
-  const mylistSection = $(container, '#cine-mylist');
-  if (mylist.length) {
-    mylistSection.hidden = false;
-    mylist.slice(0, 8).forEach((item) => $(container, '#cine-mylist-grid').appendChild(createCardElement(item, scope)));
-  }
-
   const recent = getMovieHistory().slice(0, 8);
   const recentSection = $(container, '#cine-recent');
   if (recent.length) {
@@ -190,7 +155,6 @@ export async function renderCinemaHomePage(container, scope) {
     tabsHost.hidden = true;
     grid.innerHTML = '';
     createEmptyState(grid, {
-      icon: ICONS.warning,
       title: 'Cinema catalogue is offline',
       body: 'We could not reach TMDB. Check your connection and try again.',
       actionLabel: 'Retry',
@@ -200,10 +164,10 @@ export async function renderCinemaHomePage(container, scope) {
   }
   if (scope.destroyed) return;
 
-  if (data.hero?.length) mountCinemaHero(heroHost, filterByMaturity(data.hero), scope);
+  if (data.hero?.length) mountCinemaHero(heroHost, asList(data.hero), scope);
   else heroHost.innerHTML = '';
 
-  const get = (key) => filterByMaturity(data.rows?.find((r) => r.key === key)?.items || []);
+  const get = (key) => asList(data.rows?.find((r) => r.key === key)?.items || []);
   const shelves = [
     { value: 'trending', name: 'Trending', items: get('trending') },
     { value: 'movies_popular', name: 'Popular movies', items: get('movies_popular') },
@@ -347,7 +311,6 @@ export async function renderCinemaBrowsePage(container, scope, route) {
   const cineToggleSlot = $(container, '#cine-filter-toggle');
   scope.button(cineToggleSlot, {
     label: 'Filters',
-    icon: ICONS.tune,
     variant: 'outlined',
     size: 'xs',
     onclick: () => {
@@ -360,7 +323,6 @@ export async function renderCinemaBrowsePage(container, scope, route) {
   const hasFilters = Boolean(state.genre || state.year || state.sort !== 'popular' || state.query);
   scope.button($(container, '#cine-reset'), {
     label: 'Clear',
-    icon: ICONS.close,
     variant: 'text',
     size: 'xs',
     disabled: !hasFilters,
@@ -371,7 +333,6 @@ export async function renderCinemaBrowsePage(container, scope, route) {
     grid.innerHTML = '';
     if (!state.items.length) {
       createEmptyState(grid, {
-        icon: ICONS.search,
         title: 'Nothing matched those filters',
         body: 'Try a different genre, year or spelling.',
         actionLabel: 'Clear filters',
@@ -410,7 +371,7 @@ export async function renderCinemaBrowsePage(container, scope, route) {
           sort: state.sort,
           page
         });
-        const filtered = filterByMaturity(result.results);
+        const filtered = asList(result.results);
         state.items = append ? [...state.items, ...filtered] : filtered;
         state.totalPages = result.totalPages;
         statusText.textContent = `${(result.total || filtered.length).toLocaleString()} ${isSeries ? 'series' : 'movies'} · page ${page} of ${state.totalPages}`;
@@ -419,7 +380,6 @@ export async function renderCinemaBrowsePage(container, scope, route) {
       if (state.page < state.totalPages && state.items.length) {
         scope.button(loadHost, {
           label: 'Load more',
-          icon: ICONS.expandMore,
           variant: 'tonal',
           size: 's',
           onclick: () => {
@@ -433,7 +393,6 @@ export async function renderCinemaBrowsePage(container, scope, route) {
       if (!append) {
         grid.innerHTML = '';
         createEmptyState(grid, {
-          icon: ICONS.warning,
           title: 'Could not load this catalogue',
           body: 'TMDB did not answer. Try again in a moment.',
           actionLabel: 'Retry',
@@ -457,7 +416,6 @@ export async function renderCinemaTitlePage(container, scope, route) {
   container.innerHTML = `
     <div class="z-page z-cinema-title">
       <div class="z-title-loading" id="cine-title-loading">
-        <span class="z-loading-mark">${cloverSvg(34)}</span>
         <p>Loading ${kind === 'tv' ? 'series' : 'movie'}…</p>
       </div>
     </div>
@@ -469,7 +427,6 @@ export async function renderCinemaTitlePage(container, scope, route) {
   } catch (err) {
     container.innerHTML = '';
     createEmptyState(container, {
-      icon: ICONS.warning,
       title: 'Title unavailable',
       body: 'We could not load this title from TMDB.',
       actionLabel: 'Back to movies',
@@ -480,9 +437,8 @@ export async function renderCinemaTitlePage(container, scope, route) {
   if (scope.destroyed) return;
 
   setTitle(info.title.english);
-  pushMovieHistory(myListEntryFromInfo(info));
+  pushMovieHistory(historyEntryFromInfo(info));
 
-  const listed = isInMyList(info.kind, info.id);
   const runtimeText = info.kind === 'movie'
     ? (info.runtime ? `${Math.floor(info.runtime / 60)}h ${info.runtime % 60}m` : '')
     : (info.seasons_count ? `${info.seasons_count} season${info.seasons_count > 1 ? 's' : ''}` : '');
@@ -498,7 +454,7 @@ export async function renderCinemaTitlePage(container, scope, route) {
           <div class="z-title-copy">
             <h1>${escapeHtml(info.title.english)}</h1>
             <p class="z-hero-meta">
-              ${[info.kind === 'tv' ? 'Series' : 'Movie', info.year ? String(info.year) : '', runtimeText, info.average_score ? (info.average_score / 10).toFixed(1) : '', info.rating_tv || '', info.status_text || ''].filter(Boolean).map((m) => `<span>${escapeHtml(m)}</span>`).join('')}
+              ${[info.kind === 'tv' ? 'Series' : 'Movie', info.year ? String(info.year) : '', runtimeText, info.kind === 'tv' && info.episode_count ? `${info.episode_count} episodes` : '', info.average_score ? `${(info.average_score / 10).toFixed(1)} / 10` : '', info.rating_tv || 'Not rated', info.status_text || ''].filter(Boolean).map((m) => `<span>${escapeHtml(m)}</span>`).join('')}
             </p>
             ${info.tagline ? `<p class="z-title-tagline">${escapeHtml(info.tagline)}</p>` : ''}
             <p class="z-title-desc">${escapeHtml(info.description || 'No synopsis yet.')}</p>
@@ -511,16 +467,26 @@ export async function renderCinemaTitlePage(container, scope, route) {
         <nav class="z-tabs" id="cine-title-tabs" aria-label="Title sections"></nav>
 
         <section class="z-title-panel" data-zpanel="overview">
-          <div class="z-title-columns">
-            <div class="z-title-facts" id="cine-facts"></div>
-            <div class="z-title-side">
-              <h2 class="z-rail-title">Where to watch</h2>
+          <div class="b-overview-grid">
+            <div>
+              <h2 class="z-rail-title">Synopsis</h2>
+              <p class="b-synopsis-full">${escapeHtml(info.description || 'No synopsis yet.')}</p>
+              <div class="b-detail-genres" style="margin-top:1rem">
+                ${info.rating_tv ? `<span class="b-pill b-pill-rating">${escapeHtml(info.rating_tv)}</span>` : '<span class="b-pill b-pill-rating">Not rated</span>'}
+                ${info.average_score ? `<span class="b-pill b-pill-accent">${(info.average_score / 10).toFixed(1)} / 10</span>` : ''}
+                ${info.genres.map((g) => `<span class="b-pill b-pill-primary">${escapeHtml(g)}</span>`).join('')}
+              </div>
+              ${info.keywords?.length ? `<div class="z-title-keywords">${info.keywords.map((k) => `<span>${escapeHtml(k)}</span>`).join('')}</div>` : ''}
+              <h2 class="z-rail-title z-title-cast-head">Top billed cast</h2>
+              <div class="z-cast" id="cine-cast"></div>
+            </div>
+            <aside class="z-title-side">
+              <dl class="b-facts" id="cine-facts"></dl>
+              <h2 class="z-rail-title z-title-side-head">Where to watch</h2>
               <div class="z-providers" id="cine-providers"></div>
               <div class="z-title-links" id="cine-links"></div>
-            </div>
+            </aside>
           </div>
-          <h2 class="z-rail-title z-title-cast-head">Cast</h2>
-          <div class="z-cast" id="cine-cast"></div>
         </section>
 
         ${info.kind === 'tv' && info.seasons_list.length ? `
@@ -541,7 +507,6 @@ export async function renderCinemaTitlePage(container, scope, route) {
   if (info.trailer) {
     scope.button(actions, {
       label: 'Watch trailer',
-      icon: ICONS.play,
       variant: 'filled',
       size: 'm',
       onclick: () => openTrailerDialog(info)
@@ -549,26 +514,13 @@ export async function renderCinemaTitlePage(container, scope, route) {
   } else if (info.providers.link) {
     scope.button(actions, {
       label: 'Where to watch',
-      icon: ICONS.openInNew,
       variant: 'filled',
       size: 'm',
       onclick: () => window.open(info.providers.link, '_blank', 'noopener')
     });
   }
   scope.button(actions, {
-    label: listed ? 'In My List' : 'My List',
-    icon: listed ? ICONS.check : ICONS.add,
-    variant: 'outlined',
-    size: 'm',
-    onclick: () => {
-      const added = toggleMyList(myListEntryFromInfo(info));
-      toast(added ? 'Added to My List' : 'Removed from My List');
-      navigate(location.pathname + location.search);
-    }
-  });
-  scope.button(actions, {
     label: 'Share',
-    icon: ICONS.share,
     variant: 'text',
     size: 'm',
     onclick: async () => {
@@ -584,20 +536,38 @@ export async function renderCinemaTitlePage(container, scope, route) {
 
   // ── Facts (M3 ListItems) ──
   const facts = $(container, '#cine-facts');
+  const money = (n) => (n ? `$${n.toLocaleString('en-US')}` : '');
   const factRows = [
-    ['Release', info.release_date || '—'],
-    ['Runtime', runtimeText || '—'],
-    ['Status', info.status_text || '—']
+    ['Age rating', info.rating_tv || 'Not rated'],
+    ['Score', info.average_score ? `${(info.average_score / 10).toFixed(1)} / 10${info.vote_count ? ` · ${info.vote_count.toLocaleString('en-US')} votes` : ''}` : ''],
+    ['Status', info.status_text || ''],
+    ['Release', info.release_date || ''],
   ];
-  if (info.kind === 'tv' && info.network) factRows.push(['Network', info.network]);
+  if (info.kind === 'tv') {
+    if (info.first_air_date) factRows.push(['First aired', info.first_air_date]);
+    if (info.last_air_date) factRows.push(['Last aired', info.last_air_date]);
+    if (info.seasons_count) factRows.push(['Seasons', String(info.seasons_count)]);
+    if (info.episode_count) factRows.push(['Episodes', String(info.episode_count)]);
+    if (info.episode_runtime) factRows.push(['Episode length', `${info.episode_runtime} min`]);
+    if (info.network) factRows.push(['Network', info.network]);
+  } else {
+    factRows.push(['Runtime', info.runtime ? `${Math.floor(info.runtime / 60)}h ${info.runtime % 60}m` : '']);
+    if (info.budget) factRows.push(['Budget', money(info.budget)]);
+    if (info.revenue) factRows.push(['Box office', money(info.revenue)]);
+  }
   if (info.crew?.director) factRows.push(['Director', info.crew.director]);
   if (info.crew?.creator) factRows.push(['Creator', info.crew.creator]);
+  if (info.crew?.writer) factRows.push(['Writer', info.crew.writer]);
   if (info.genres.length) factRows.push(['Genres', info.genres.join(' · ')]);
-  if (info.original_language) factRows.push(['Language', info.original_language.toUpperCase()]);
+  if (info.production_countries.length) factRows.push(['Country', info.production_countries.join(', ')]);
+  if (info.spoken_languages.length) factRows.push(['Language', info.spoken_languages.join(', ')]);
+  else if (info.original_language) factRows.push(['Language', info.original_language.toUpperCase()]);
+  if (info.production_companies.length) factRows.push(['Studio', info.production_companies.join(', ')]);
 
-  factRows.forEach(([headline, supporting]) => {
-    createInfoRow(facts, scope, { headline, supporting });
-  });
+  facts.innerHTML = factRows
+    .filter(([, value]) => value)
+    .map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`)
+    .join('');
 
   // ── Providers (real links) ──
   const providerHost = $(container, '#cine-providers');
@@ -631,21 +601,20 @@ export async function renderCinemaTitlePage(container, scope, route) {
   }
 
   const links = $(container, '#cine-links');
-  if (info.imdb) {
-    scope.button(links, {
-      label: 'View on IMDb',
-      icon: ICONS.openInNew,
-      variant: 'text',
-      size: 'xs',
-      href: info.imdb
-    });
-    const a = links.querySelector('a');
-    if (a) {
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.setAttribute('data-external', '');
-    }
-  }
+  const linkList = [
+    info.imdb ? ['IMDb', info.imdb] : null,
+    info.tmdb_url ? ['TMDB', info.tmdb_url] : null
+  ].filter(Boolean);
+  linkList.forEach(([label, url]) => {
+    const a = document.createElement('a');
+    a.className = 'z-link';
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.setAttribute('data-external', '');
+    a.textContent = `View on ${label}`;
+    links.appendChild(a);
+  });
 
   // ── Cast ──
   const castHost = $(container, '#cine-cast');
@@ -654,7 +623,7 @@ export async function renderCinemaTitlePage(container, scope, route) {
       const el = document.createElement('article');
       el.className = 'z-cast-card';
       el.innerHTML = `
-        <div class="z-cast-photo">${person.photo ? `<img src="${escapeHtml(person.photo)}" alt="" loading="lazy" />` : svgIcon(ICONS.person, 28)}</div>
+        <div class="z-cast-photo">${person.photo ? `<img src="${escapeHtml(person.photo)}" alt="" loading="lazy" />` : ''}</div>
         <strong>${escapeHtml(person.name)}</strong>
         <span>${escapeHtml(person.character || '')}</span>
       `;
@@ -721,8 +690,8 @@ export async function renderCinemaTitlePage(container, scope, route) {
 
   // ── More like this ──
   const moreHost = $(container, '#cine-more');
-  const similar = filterByMaturity(info.similar);
-  const recs = filterByMaturity(info.recommendations);
+  const similar = asList(info.similar);
+  const recs = asList(info.recommendations);
   const seen = new Set();
   const more = [...similar, ...recs].filter((item) => {
     const key = `${item.kind || 'movie'}-${item.id}`;
@@ -733,7 +702,6 @@ export async function renderCinemaTitlePage(container, scope, route) {
   more.slice(0, 18).forEach((item) => moreHost.appendChild(createCardElement(item, scope)));
   if (!more.length) {
     createEmptyState(moreHost, {
-      icon: ICONS.search,
       title: 'No close matches yet',
       body: 'Browse the catalogue to find something similar.',
       actionLabel: 'Browse movies',
@@ -745,7 +713,6 @@ export async function renderCinemaTitlePage(container, scope, route) {
 function openTrailerDialog(info) {
   openM3Dialog({
     headline: `${info.title.english} — trailer`,
-    icon: ICONS.play,
     renderBody: (bodyEl) => {
       bodyEl.innerHTML = `
         <div class="z-trailer">
@@ -758,60 +725,4 @@ function openTrailerDialog(info) {
       dialogScope.button(btnEl, { label: 'Close', variant: 'tonal', onclick: close });
     }
   });
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// My List
-// ═══════════════════════════════════════════════════════════════════════════
-export async function renderCinemaListPage(container, scope) {
-  setTitle('My List');
-  const items = getMyList().filter((x) => x.kind === 'movie' || x.kind === 'tv');
-
-  container.innerHTML = `
-    <div class="z-page z-cinema-list">
-      <header class="z-page-head">
-        <div>
-          <h1>My List</h1>
-          <p class="z-page-sub">${items.length} saved title${items.length === 1 ? '' : 's'} — synced on this device.</p>
-        </div>
-        <div class="z-page-head-actions" id="list-actions"></div>
-      </header>
-      <div class="z-grid" id="list-grid"></div>
-      <section class="b-section" id="list-recent" hidden>
-        <div class="b-section-head"><h2>Recently viewed</h2></div>
-        <div class="z-grid" id="list-more"></div>
-      </section>
-    </div>
-  `;
-
-  const grid = $(container, '#list-grid');
-  if (!items.length) {
-    createEmptyState(grid, {
-      icon: ICONS.bookmark,
-      title: 'Your list is empty',
-      body: 'Tap “My List” on any movie or show to keep it here.',
-      actionLabel: 'Browse movies',
-      actionHref: href('/movies/browse?kind=movie')
-    }, scope);
-  } else {
-    items.forEach((entry) => {
-      grid.appendChild(createCardElement({
-        kind: entry.kind,
-        id: String(entry.id),
-        title: entry.title,
-        poster: entry.poster,
-        banner: entry.banner,
-        year: entry.year,
-        format: entry.format || (entry.kind === 'tv' ? 'TV' : 'MOVIE'),
-        average_score: entry.score || 0
-      }, scope));
-    });
-  }
-
-  // Recently viewed cinema titles
-  const recent = getMovieHistory().filter((x) => !items.some((i) => String(i.id) === String(x.id) && i.kind === x.kind));
-  if (recent.length) {
-    $(container, '#list-recent').hidden = false;
-    recent.slice(0, 18).forEach((item) => $(container, '#list-more').appendChild(createCardElement(item, scope)));
-  }
 }

@@ -5,13 +5,12 @@
  * the "cinema" mode with TMDB metadata, artwork, trailers, streaming-provider
  * availability and season/episode data.
  *
- * Fetch order: TMDB direct (public browser key) → mirror proxy, so a dead or
- * blocked mirror never delays the first paint. Every call degrades to a
- * cached payload when the network is unavailable.
+ * Fetch order: TMDB direct with two browser-safe public keys, so one bad key
+ * or a transient failure never blocks the first paint. Every call degrades to
+ * a cached payload when the network is unavailable.
  */
 import { resilientFetch } from './engine.js';
 
-const PROXY_BASE = 'https://tmdb.screenscape.me/tmdb/3';
 const DIRECT_BASE = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p';
 const KEYS = ['3b0fa3c43dea59ff255ee83f04849655', '8871b4dba1715cd776c063a458ae8795'];
@@ -45,7 +44,7 @@ function stale(key) {
   return entry ? entry.value : null;
 }
 
-/** GET a TMDB path with proxy → direct failover and a small cache. */
+/** GET a TMDB path with key failover and a small cache. */
 export async function tmdb(path, params = {}, { ttl = 10 * 60 * 1000, force = false } = {}) {
   const qs = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)])
@@ -63,7 +62,6 @@ export async function tmdb(path, params = {}, { ttl = 10 * 60 * 1000, force = fa
   const attempts = [];
   for (const key of KEYS) {
     attempts.push(`${DIRECT_BASE}${path}?${qs}&api_key=${key}`);
-    attempts.push(`${PROXY_BASE}${path}?${qs}&api_key=${key}`);
   }
 
   let lastErr = null;
@@ -187,8 +185,22 @@ function mapList(json) {
   return (json?.results || []).map((item) => mapTmdbItem(item, item.media_type)).filter(Boolean);
 }
 
-function isSafe(item) {
-  return item && !item.is_adult;
+// ───────── Age ratings for list results ─────────
+// TMDB list endpoints omit certifications, so the small set of hero titles
+// gets one cached lookup each. Detail pages already request them inline.
+export async function attachCertifications(items = []) {
+  await Promise.allSettled(items.map(async (item) => {
+    if (!item?.id || item.rating_tv) return;
+    try {
+      const path = item.kind === 'tv'
+        ? `/tv/${encodeURIComponent(item.id)}/content_ratings`
+        : `/movie/${encodeURIComponent(item.id)}/release_dates`;
+      const json = await tmdb(path, {}, { ttl: 30 * 864e5 });
+      const cert = item.kind === 'tv' ? certFromTvRatings(json) : certFromMovieReleaseDates(json);
+      if (cert && cert !== 'NR') item.rating_tv = cert;
+    } catch {}
+  }));
+  return items;
 }
 
 // ───────── Home ─────────
@@ -213,7 +225,7 @@ export async function getCinemaHome() {
   settled.forEach((res, i) => {
     if (res.status !== 'fulfilled') return;
     const def = HOME_ROWS[i];
-    const items = mapList(res.value).filter(isSafe);
+    const items = mapList(res.value);
     if (!items.length) return;
     const row = { ...def, items };
     rows.push(row);
@@ -231,6 +243,8 @@ export async function getCinemaHome() {
     seen.add(x.id);
     return true;
   }).slice(0, 6);
+
+  await attachCertifications(hero);
 
   return { rows, hero };
 }
@@ -268,8 +282,7 @@ export async function searchCinema(query, page = 1) {
   const json = await tmdb('/search/multi', { query: q, page, include_adult: 'false' }, { ttl: 5 * 60 * 1000 });
   const results = (json.results || [])
     .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
-    .map((r) => mapTmdbItem(r, r.media_type))
-    .filter(isSafe);
+    .map((r) => mapTmdbItem(r, r.media_type));
   return { results, total: json.total_results || results.length, page };
 }
 
@@ -297,7 +310,7 @@ export async function browseCinema({ kind = 'movie', genre = '', year = '', sort
   }
   const json = await tmdb(`/discover/${type}`, params, { ttl: 5 * 60 * 1000 });
   return {
-    results: mapList(json).filter(isSafe),
+    results: mapList(json),
     total: json.total_results || 0,
     page: json.page || page,
     totalPages: Math.min(500, json.total_pages || 1)
@@ -345,8 +358,8 @@ function crewHighlights(credits) {
 export async function getCinemaInfo(id, kind = 'movie') {
   const type = kind === 'tv' ? 'tv' : 'movie';
   const append = type === 'movie'
-    ? 'credits,videos,similar,recommendations,watch/providers,release_dates'
-    : 'credits,videos,similar,recommendations,watch/providers,content_ratings';
+    ? 'credits,videos,similar,recommendations,watch/providers,release_dates,keywords'
+    : 'credits,videos,similar,recommendations,watch/providers,content_ratings,keywords';
   const json = await tmdb(
     `/${type}/${encodeURIComponent(id)}`,
     { append_to_response: append, include_image_language: 'en,null' },
@@ -358,11 +371,11 @@ export async function getCinemaInfo(id, kind = 'movie') {
 
   const similar = (json.similar?.results || [])
     .map((r) => mapTmdbItem(r, type))
-    .filter((x) => isSafe(x) && x.id !== base.id)
+    .filter((x) => x && x.id !== base.id)
     .slice(0, 18);
   const recs = (json.recommendations?.results || [])
     .map((r) => mapTmdbItem(r, type))
-    .filter((x) => isSafe(x) && x.id !== base.id && !similar.some((s) => s.id === x.id))
+    .filter((x) => x && x.id !== base.id && !similar.some((s) => s.id === x.id))
     .slice(0, 18);
 
   const cast = (json.credits?.cast || []).slice(0, 14).map((c) => ({
@@ -408,7 +421,18 @@ export async function getCinemaInfo(id, kind = 'movie') {
     similar,
     recommendations: recs,
     imdb: json.imdb_id ? `https://www.imdb.com/title/${json.imdb_id}/` : '',
-    network: (json.networks || [])[0]?.name || ''
+    tmdb_url: `https://www.themoviedb.org/${type}/${id}`,
+    network: (json.networks || [])[0]?.name || '',
+    original_title: json.original_title || json.original_name || '',
+    first_air_date: json.first_air_date || '',
+    last_air_date: json.last_air_date || '',
+    episode_count: Number(json.number_of_episodes || base.total_eps || 0) || 0,
+    production_companies: (json.production_companies || []).map((x) => x.name).filter(Boolean).slice(0, 6),
+    production_countries: (json.production_countries || []).map((x) => x.name || x.iso_3166_1).filter(Boolean),
+    spoken_languages: (json.spoken_languages || []).map((x) => x.english_name || x.name).filter(Boolean),
+    budget: Number(json.budget || 0) || 0,
+    revenue: Number(json.revenue || 0) || 0,
+    keywords: ((json.keywords?.keywords || json.keywords?.results || [])).map((x) => x.name).filter(Boolean).slice(0, 12)
   };
 }
 
@@ -424,8 +448,8 @@ export async function getCinemaSeason(id, seasonNumber) {
   }));
 }
 
-// ───────── My List helpers ─────────
-export function myListEntryFromInfo(info) {
+// ───────── Recently opened cinema title ─────────
+export function historyEntryFromInfo(info) {
   return {
     kind: info.kind,
     id: String(info.id),

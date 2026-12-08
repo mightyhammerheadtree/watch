@@ -1,48 +1,19 @@
 /**
- * zoobra — mode & layout theming, brand marks and decorative motifs
+ * zoobra — mode & layout theming
  *
  * Two identities live in one shell:
- *   • anime  → dim sage with a small four-leaf-clover mark
- *   • cinema → dim clay, film-frame mark
+ *   • anime  → dim sage
+ *   • cinema → dim clay
  *
  * Both are near-black, AMOLED-based Material 3 surfaces; accents only tint
- * small details. Everything here is CSS-token driven so m3svelte components
+ * small details. Everything is CSS-token driven so m3svelte components
  * inherit the active identity automatically.
  */
 import { applyLayout, applyMode, getMode, getSettings, resolveLayout } from './state.js';
 
-// ───────── Four-leaf clover ─────────
-export function cloverSvg(size = 24, className = '') {
-  return `<svg class="z-clover ${className}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    <g fill="currentColor">
-      <circle cx="12" cy="7.2" r="3.4"/>
-      <circle cx="16.8" cy="12" r="3.4"/>
-      <circle cx="12" cy="16.8" r="3.4"/>
-      <circle cx="7.2" cy="12" r="3.4"/>
-    </g>
-    <circle cx="12" cy="12" r="1.6" fill="var(--z-clover-notch, #000)"/>
-  </svg>`;
-}
-
-// ───────── Mode-switch marks (flat, single-colour) ─────────
-export const MODE_ART = {
-  anime: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="currentColor">
-    <circle cx="12" cy="7.4" r="3.1"/>
-    <circle cx="16.6" cy="12" r="3.1"/>
-    <circle cx="12" cy="16.6" r="3.1"/>
-    <circle cx="7.4" cy="12" r="3.1"/>
-    <circle cx="12" cy="12" r="1.4" fill="var(--z-clover-notch, #000)"/>
-  </svg>`,
-  cinema: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
-    <rect x="3.2" y="5.4" width="17.6" height="13.2" rx="2.4"/>
-    <path d="M10 9.2l4.6 2.8-4.6 2.8z" fill="currentColor" stroke="none"/>
-  </svg>`
-};
-
-// ───────── Boot / runtime theming ─────────
 let mq = null;
 
-/** Apply persisted mode + layout and keep them in sync with the viewport. */
+/** Apply persisted mode + layout, track scroll depth and viewport changes. */
 export function initTheme() {
   applyMode(getMode());
   applyLayout();
@@ -52,7 +23,6 @@ export function initTheme() {
     const onChange = () => {
       if (getSettings().layout === 'auto') {
         applyLayout();
-        // Let listeners re-render chrome that differs between layouts.
         window.dispatchEvent(new CustomEvent('zoobra:layout', { detail: { layout: resolveLayout() } }));
       }
     };
@@ -60,18 +30,21 @@ export function initTheme() {
     else mq.addListener(onChange);
   } catch {}
 
-  // Sticky header turns solid once the page scrolls past the hero.
   let ticking = false;
   const onScroll = () => {
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(() => {
       ticking = false;
-      const scrolled = window.scrollY > 24;
-      document.documentElement.dataset.scrolled = scrolled ? 'true' : 'false';
+      const root = document.documentElement;
+      const max = Math.max(1, root.scrollHeight - window.innerHeight);
+      const progress = Math.min(1, Math.max(0, window.scrollY / max));
+      root.style.setProperty('--z-scroll-progress', progress.toFixed(4));
+      root.dataset.scrolled = window.scrollY > 24 ? 'true' : 'false';
     });
   };
   window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
   onScroll();
 }
 

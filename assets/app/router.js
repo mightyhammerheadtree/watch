@@ -83,9 +83,6 @@ export function parseRoute() {
     if (sub === 'browse' || sub === 'search') {
       return { name: 'cinema-browse', params: {}, query, path: '/movies/browse' };
     }
-    if (sub === 'list' || sub === 'my-list') {
-      return { name: 'cinema-list', params: {}, query, path: '/movies/list' };
-    }
     if (sub === 'movie' || sub === 'tv') {
       return { name: 'cinema-title', params: { id: decodeURIComponent(segs[2] || ''), kind: sub }, query, path: `/movies/${sub}/${segs[2] || ''}` };
     }
@@ -116,9 +113,6 @@ export function parseRoute() {
   }
   if (segs[0] === 'history') {
     return { name: 'history', params: {}, query, path: '/history' };
-  }
-  if (segs[0] === 'notification' || segs[0] === 'notifications') {
-    return { name: 'notifications', params: {}, query, path: '/notification' };
   }
   if (segs[0] === 'settings') {
     return { name: 'settings', params: {}, query, path: '/settings' };

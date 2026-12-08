@@ -6,7 +6,7 @@
     <title>zoobra — anime, movies & TV</title>
     <meta
       name="description"
-      content="zoobra is one streaming app for anime, movies and TV shows — Material 3 interface, HD playback, simulcast schedule and a personal list."
+      content="zoobra is one streaming app for anime, movies and TV shows — Material 3 interface, HD playback and a simulcast schedule."
     />
     <meta name="keywords" content="zoobra, anime streaming, watch anime, movies, tv shows, simulcast schedule" />
     <meta name="theme-color" content="#000000" />
@@ -17,15 +17,8 @@
     <meta property="og:site_name" content="zoobra" />
     <meta property="og:title" content="zoobra — anime, movies & TV" />
     <meta property="og:description" content="One streaming app for anime, movies and TV shows." />
-    <meta property="og:image" content="./android-chrome-512x512.png" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="zoobra — anime, movies & TV" />
-
-    <!-- Icons & Manifest -->
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <link rel="alternate icon" href="./favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
-    <link rel="manifest" href="./manifest.json" />
 
     <!-- Warm up the data + art hosts while the shell parses -->
     <link rel="preconnect" href="https://kitsu.io" crossorigin />
@@ -33,30 +26,25 @@
     <link rel="preconnect" href="https://api.ani.zip" crossorigin />
     <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
     <link rel="preconnect" href="https://api.themoviedb.org" crossorigin />
-    <link rel="dns-prefetch" href="https://api.jikan.moe" />
     <link rel="dns-prefetch" href="https://sdiudutweiotvhwpmyis.supabase.co" />
 
     <!-- Styles, fonts & module preloads -->
     <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/manrope-latin.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/nunito-sans-latin.woff2" crossorigin />
-    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129c" />
+    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129d" />
     <link rel="modulepreload" href="./assets/m3svelte.js" />
     <link rel="modulepreload" href="./assets/app/main.js" />
   </head>
   <body data-mode="anime">
     <!-- Instant Boot Splash -->
     <div id="b-anime-boot" aria-hidden="true">
-      <div class="b-boot-inner">
-        <img src="./favicon.svg" alt="" width="52" height="52" />
-        <span>zoobra</span>
-      </div>
+      <div class="b-boot-inner"><span>zoobra</span></div>
     </div>
 
     <!-- Top App Bar: brand · mode switch · nav · search · actions -->
     <header class="z-header" id="z-header">
       <div class="z-header-inner">
         <a href="./" class="z-brand" id="top-brand-link" aria-label="zoobra home">
-          <span class="z-brand-mark" id="brand-mark"></span>
           <span class="z-brand-name">zoobra</span>
         </a>
 
@@ -83,12 +71,7 @@
     <div id="onboarding-host"></div>
     <div id="mobile-search-host"></div>
 
-    <!-- Optional Wisp Network Fallback & Ads Config -->
-    <script src="./config/wisp.js"></script>
-    <script src="./assets/wisp-net.js"></script>
-    <script src="./config/ads.js"></script>
-
     <!-- zoobra Native ES Module App -->
-    <script type="module" src="./assets/app/main.js?v=20261129c"></script>
+    <script type="module" src="./assets/app/main.js?v=20261129d"></script>
   </body>
 </html>

@@ -1,28 +1,24 @@
 /**
  * zoobra — application shell
  *
- *   • Mode switch: anime (sage / clover) ↔ cinema (clay / film)
+ *   • Mode switch: anime (sage) ↔ cinema (clay)
  *   • Desktop top bar + mobile bottom navigation
  *   • First-visit desktop/mobile chooser (remembered, changeable in Settings)
  *   • Instant search that follows the active mode
  */
-import { ICONS, svgIcon } from './icons.js';
 import {
   M3,
   createScope,
   mountWithClass,
   escapeHtml,
   initSnackbar,
-  openMaturityDialog,
   toast
 } from './ui.js';
 import {
-  MATURITY_LEVELS,
   applyLayout,
   applyMode,
   completeOnboarding,
   getMode,
-  getSettings,
   getTitle,
   needsOnboarding,
   setMode,
@@ -31,14 +27,13 @@ import {
 import { searchAnime } from './engine.js';
 import { searchCinema } from './movies.js';
 import { href, initRouter, navigate, onRouteChange, refreshRoute } from './router.js';
-import { cloverSvg, initTheme, MODE_ART, setTitle } from './theme.js';
+import { initTheme, setTitle } from './theme.js';
 import {
   renderAnimePage,
   renderBrowsePage,
   renderHistoryPage,
   renderHomePage,
   renderNotFoundPage,
-  renderNotificationsPage,
   renderSchedulePage,
   renderSettingsPage,
   renderWatchPage
@@ -46,7 +41,6 @@ import {
 import {
   renderCinemaBrowsePage,
   renderCinemaHomePage,
-  renderCinemaListPage,
   renderCinemaTitlePage
 } from './cinema.js';
 
@@ -62,23 +56,21 @@ const bottomHost = $('#bottom-nav');
 const searchWrap = $('#top-search-wrap');
 const searchFieldHost = $('#top-search-field');
 const searchDropdown = $('#top-search-dropdown');
-const brandMark = $('#brand-mark');
 
 // ───────── Navigation per mode ─────────
 const ANIME_NAV = [
-  { id: 'home', label: 'Home', path: '/', icon: ICONS.home },
-  { id: 'browse', label: 'Browse', path: '/browse', icon: ICONS.explore },
-  { id: 'schedule', label: 'Schedule', path: '/schedule', icon: ICONS.calendar },
-  { id: 'history', label: 'History', path: '/history', icon: ICONS.history },
-  { id: 'settings', label: 'Settings', path: '/settings', icon: ICONS.info }
+  { id: 'home', label: 'Home', path: '/' },
+  { id: 'browse', label: 'Browse', path: '/browse' },
+  { id: 'schedule', label: 'Schedule', path: '/schedule' },
+  { id: 'history', label: 'History', path: '/history' },
+  { id: 'settings', label: 'Settings', path: '/settings' }
 ];
 
 const CINEMA_NAV = [
-  { id: 'cinema-home', label: 'Home', path: '/movies', icon: ICONS.home },
-  { id: 'cinema-movies', label: 'Movies', path: '/movies/browse?kind=movie', icon: ICONS.cinema },
-  { id: 'cinema-tv', label: 'TV Shows', path: '/movies/browse?kind=tv', icon: ICONS.tv },
-  { id: 'cinema-list', label: 'My List', path: '/movies/list', icon: ICONS.bookmark },
-  { id: 'settings', label: 'Settings', path: '/settings', icon: ICONS.info }
+  { id: 'cinema-home', label: 'Home', path: '/movies' },
+  { id: 'cinema-movies', label: 'Movies', path: '/movies/browse?kind=movie' },
+  { id: 'cinema-tv', label: 'TV Shows', path: '/movies/browse?kind=tv' },
+  { id: 'settings', label: 'Settings', path: '/settings' }
 ];
 
 function navItems() {
@@ -93,12 +85,10 @@ function activeNavId(routeName) {
     return kind === 'tv' ? 'cinema-tv' : 'cinema-movies';
   }
   if (routeName === 'cinema-home') return 'cinema-home';
-  if (routeName === 'cinema-list') return 'cinema-list';
   return routeName;
 }
 
 // ───────── Brand ─────────
-if (brandMark) brandMark.innerHTML = cloverSvg(26);
 const brandLink = document.getElementById('top-brand-link');
 if (brandLink) brandLink.setAttribute('href', href('/'));
 
@@ -127,10 +117,7 @@ function renderModeSwitch() {
       'aria-label': item.value === 'cinema' ? 'Switch to movies & TV' : 'Switch to anime',
       title: item.value === 'cinema' ? 'Switch to movies & TV' : 'Switch to anime',
       children: M3.createRawSnippet(() => ({
-        render: () => `<span class="z-mode-btn-inner">
-          <span class="z-mode-art z-mode-art--${item.value}">${MODE_ART[item.value]}</span>
-          <span class="z-mode-label">${item.label}</span>
-        </span>`
+        render: () => `<span class="z-mode-btn-inner"><span class="z-mode-label">${item.label}</span></span>`
       })),
       onclick: () => switchMode(item.value)
     }, `z-mode-btn${active === item.value ? ' is-active' : ''}`);
@@ -157,16 +144,14 @@ let currentRouteName = 'home';
 function renderChrome() {
   chromeScope?.destroy();
   chromeScope = createScope();
-  const mode = getMode();
   const active = activeNavId(currentRouteName);
   const items = navItems();
-  const settings = getSettings();
   const layout = document.documentElement.dataset.layout || 'desktop';
 
   // Desktop primary nav
   if (navHost) {
     navHost.innerHTML = '';
-    items.forEach((item) => {
+    items.filter((item) => item.id !== 'settings').forEach((item) => {
       const host = document.createElement('span');
       navHost.appendChild(host);
       mountWithClass(chromeScope, M3.Button, host, {
@@ -182,51 +167,13 @@ function renderChrome() {
   // Header actions
   if (actionsHost) {
     actionsHost.innerHTML = '';
-    if (layout === 'desktop') {
-      const listHref = mode === 'cinema' ? href('/movies/list') : href('/history');
-      const listHost = document.createElement('span');
-      actionsHost.appendChild(listHost);
-      chromeScope.button(listHost, {
-        icon: ICONS.bookmark,
-        variant: 'text',
-        size: 'xs',
-        title: mode === 'cinema' ? 'My List' : 'Watch history',
-        href: listHref
-      });
-    }
-
-    if (mode === 'anime' && layout === 'desktop') {
-      const notifHost = document.createElement('span');
-      actionsHost.appendChild(notifHost);
-      chromeScope.button(notifHost, {
-        icon: ICONS.notifications,
-        variant: 'text',
-        size: 'xs',
-        title: 'Release notifications',
-        href: href('/notification')
-      });
-
-      const matHost = document.createElement('span');
-      actionsHost.appendChild(matHost);
-      const level = MATURITY_LEVELS.find((l) => l.value === settings.maturity_rating);
-      chromeScope.button(matHost, {
-        label: level?.short || 'All',
-        icon: ICONS.shield,
-        variant: 'text',
-        size: 'xs',
-        title: 'Maturity rating filter',
-        onclick: () => openMaturityDialog(renderChrome)
-      });
-    }
-
     const searchHost = document.createElement('span');
     searchHost.className = 'z-mobile-only';
     actionsHost.appendChild(searchHost);
     chromeScope.button(searchHost, {
-      icon: ICONS.search,
+      label: 'Search',
       variant: 'text',
       size: 'xs',
-      title: 'Search',
       onclick: () => openMobileSearch()
     });
 
@@ -234,10 +181,9 @@ function renderChrome() {
       const settingsHost = document.createElement('span');
       actionsHost.appendChild(settingsHost);
       chromeScope.button(settingsHost, {
-        icon: ICONS.settings,
+        label: 'Settings',
         variant: 'text',
         size: 'xs',
-        title: 'Settings',
         href: href('/settings')
       });
     }
@@ -255,7 +201,7 @@ function renderChrome() {
         href: href(item.path),
         'aria-current': active === item.id ? 'page' : undefined,
         children: M3.createRawSnippet(() => ({
-          render: () => `<span class="z-bottom-inner">${svgIcon(item.icon, 21)}<span>${escapeHtml(item.label)}</span></span>`
+          render: () => `<span class="z-bottom-inner"><span>${escapeHtml(item.label)}</span></span>`
         }))
       }, `z-bottom-btn${active === item.id ? ' is-active' : ''}`);
     });
@@ -319,15 +265,13 @@ function renderResults(host, items, query, scope) {
   host.appendChild(all);
   scope.mount(M3.ListItem, all, {
     href: href(searchRoute(query)),
-    headline: `See all results for “${query}”`,
-    leading: M3.createRawSnippet(() => ({ render: () => svgIcon(ICONS.chevronRight, 20) }))
+    headline: `See all results for “${query}”`
   });
 }
 
 function searchBoxMarkup(placeholder) {
   return `
     <label class="z-search-box">
-      <span class="z-search-icon">${svgIcon(ICONS.search, 16)}</span>
       <input class="z-search-input" type="search" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}" autocomplete="off" spellcheck="false" />
     </label>
   `;
@@ -421,7 +365,7 @@ function openMobileSearch() {
     if (e.target === host.querySelector('.z-sheet')) close();
   });
   scope.button(host.querySelector('.z-sheet-close'), {
-    icon: ICONS.close,
+    label: 'Close',
     variant: 'text',
     size: 's',
     title: 'Close search',
@@ -533,9 +477,6 @@ const unsubSettings = subscribe('settings', () => {
   renderModeSwitch();
   renderChrome();
 });
-const unsubList = subscribe('mylist', () => {
-  // Badges/hearts inside cards read this on next render.
-});
 
 window.addEventListener('zoobra:layout', () => renderChrome());
 window.addEventListener('zoobra:onboard', () => openOnboarding());
@@ -543,7 +484,7 @@ window.addEventListener('zoobra:onboard', () => openOnboarding());
 // ───────── Route dispatch ─────────
 let pageScope = null;
 
-// Shared routes (settings, history, notifications, 404) keep whatever mode is
+// Shared routes (settings, history, 404) keep whatever mode is
 // active; only mode-specific sections force their identity.
 function routeMode(route) {
   const name = String(route.name);
@@ -555,7 +496,6 @@ function routeMode(route) {
 function renderRouteError(err) {
   viewHost.innerHTML = `
     <div class="z-page-error">
-      <span class="z-page-error-mark">${cloverSvg(36)}</span>
       <h1>Something went sideways</h1>
       <p>${escapeHtml(err?.message || 'This page could not be loaded.')}</p>
       <span class="z-page-error-action"></span>
@@ -608,12 +548,10 @@ onRouteChange(async (route) => {
     else if (route.name === 'anime') await renderAnimePage(viewHost, pageScope, route);
     else if (route.name === 'watch') await renderWatchPage(viewHost, pageScope, route);
     else if (route.name === 'history') await renderHistoryPage(viewHost, pageScope);
-    else if (route.name === 'notifications') await renderNotificationsPage(viewHost, pageScope);
     else if (route.name === 'settings') await renderSettingsPage(viewHost, pageScope);
     else if (route.name === 'cinema-home') await renderCinemaHomePage(viewHost, pageScope);
     else if (route.name === 'cinema-browse') await renderCinemaBrowsePage(viewHost, pageScope, route);
     else if (route.name === 'cinema-title') await renderCinemaTitlePage(viewHost, pageScope, route);
-    else if (route.name === 'cinema-list') await renderCinemaListPage(viewHost, pageScope);
     else await renderNotFoundPage(viewHost, pageScope);
   } catch (err) {
     console.error('[zoobra] route render error:', err);
@@ -645,5 +583,4 @@ window.addEventListener('pagehide', () => {
   chromeScope?.destroy();
   searchScope?.destroy();
   unsubSettings?.();
-  unsubList?.();
 });

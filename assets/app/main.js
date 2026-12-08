@@ -1,7 +1,7 @@
 /**
  * zoobra — application shell
  *
- *   • Mode switch: anime (mint / clover) ↔ cinema (blood orange / film)
+ *   • Mode switch: anime (sage / clover) ↔ cinema (clay / film)
  *   • Desktop top bar + mobile bottom navigation
  *   • First-visit desktop/mobile chooser (remembered, changeable in Settings)
  *   • Instant search that follows the active mode
@@ -121,7 +121,7 @@ function renderModeSwitch() {
     host.className = 'z-mode-btn-host';
     modeHost.appendChild(host);
     mountWithClass(modeScope, M3.Button, host, {
-      variant: active === item.value ? 'filled' : 'text',
+      variant: 'text',
       size: 'xs',
       'aria-pressed': active === item.value ? 'true' : 'false',
       'aria-label': item.value === 'cinema' ? 'Switch to movies & TV' : 'Switch to anime',
@@ -146,6 +146,7 @@ function switchMode(next) {
   applyMode(next);
   clearSearch();
   renderChrome();
+  mountHeaderSearch();
   navigate(next === 'cinema' ? '/movies' : '/');
 }
 
@@ -323,54 +324,61 @@ function renderResults(host, items, query, scope) {
   });
 }
 
+function searchBoxMarkup(placeholder) {
+  return `
+    <label class="z-search-box">
+      <span class="z-search-icon">${svgIcon(ICONS.search, 16)}</span>
+      <input class="z-search-input" type="search" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}" autocomplete="off" spellcheck="false" />
+    </label>
+  `;
+}
+
 function mountHeaderSearch() {
   if (!searchFieldHost) return;
   searchScope?.destroy();
   searchScope = createScope();
-  searchFieldHost.innerHTML = '';
   const modeLabel = getMode() === 'cinema' ? 'movies & TV' : 'anime';
-
-  searchScope.mount(M3.TextFieldOutlined, searchFieldHost, {
-    label: `Search ${modeLabel}`,
-    leadingIcon: ICONS.search,
-    enter: () => {
-      const input = searchFieldHost.querySelector('input');
-      const value = input?.value?.trim() || '';
-      clearSearch();
-      navigate(value ? searchRoute(value) : (getMode() === 'cinema' ? '/movies/browse' : '/browse'));
-    },
-    oninput: (e) => {
-      const value = (e?.target?.value ?? searchFieldHost.querySelector('input')?.value ?? '').trim();
-      if (searchTimer) clearTimeout(searchTimer);
-      if (value.length < 2) {
-        if (searchDropdown) {
-          searchDropdown.hidden = true;
-          searchDropdown.innerHTML = '';
-        }
-        return;
-      }
-      searchTimer = setTimeout(async () => {
-        const seq = ++searchSeq;
-        try {
-          const items = await fetchQuickResults(value);
-          if (seq !== searchSeq) return;
-          renderResults(searchDropdown, items, value, searchScope);
-        } catch {}
-      }, 240);
-    }
-  });
+  searchFieldHost.innerHTML = searchBoxMarkup(`Search ${modeLabel}`);
 
   const input = searchFieldHost.querySelector('input');
-  input?.addEventListener('keydown', (e) => {
+  if (!input) return;
+
+  const closeDropdown = () => {
+    if (!searchDropdown) return;
+    searchDropdown.hidden = true;
+    searchDropdown.innerHTML = '';
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const value = input.value.trim();
+      clearSearch();
+      navigate(value ? searchRoute(value) : (getMode() === 'cinema' ? '/movies/browse' : '/browse'));
+      return;
+    }
     if (e.key === 'Escape') {
       if (searchTimer) clearTimeout(searchTimer);
-      if (searchDropdown) {
-        searchDropdown.hidden = true;
-        searchDropdown.innerHTML = '';
-      }
+      closeDropdown();
       if (input.value) input.value = '';
       else input.blur();
     }
+  });
+
+  input.addEventListener('input', () => {
+    const value = input.value.trim();
+    if (searchTimer) clearTimeout(searchTimer);
+    if (value.length < 2) {
+      closeDropdown();
+      return;
+    }
+    searchTimer = setTimeout(async () => {
+      const seq = ++searchSeq;
+      try {
+        const items = await fetchQuickResults(value);
+        if (seq !== searchSeq) return;
+        renderResults(searchDropdown, items, value, searchScope);
+      } catch {}
+    }, 240);
   });
 }
 
@@ -423,29 +431,30 @@ function openMobileSearch() {
 
   let timer = null;
   const modeLabel = getMode() === 'cinema' ? 'movies & TV' : 'anime';
-  scope.mount(M3.TextFieldOutlined, field, {
-    label: `Search ${modeLabel}`,
-    leadingIcon: ICONS.search,
-    enter: () => {
-      const value = field.querySelector('input')?.value?.trim() || '';
-      if (!value) return;
-      close();
-      navigate(searchRoute(value));
-    },
-    oninput: (e) => {
-      const value = (e?.target?.value ?? field.querySelector('input')?.value ?? '').trim();
-      if (timer) clearTimeout(timer);
-      if (value.length < 2) {
-        results.innerHTML = '';
-        return;
-      }
-      timer = setTimeout(async () => {
-        try {
-          const items = await fetchQuickResults(value);
-          renderResults(results, items, value, scope);
-        } catch {}
-      }, 220);
+  field.innerHTML = searchBoxMarkup(`Search ${modeLabel}`);
+  const mInput = field.querySelector('input');
+
+  mInput?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const value = mInput.value.trim();
+    if (!value) return;
+    close();
+    navigate(searchRoute(value));
+  });
+
+  mInput?.addEventListener('input', () => {
+    const value = mInput.value.trim();
+    if (timer) clearTimeout(timer);
+    if (value.length < 2) {
+      results.innerHTML = '';
+      return;
     }
+    timer = setTimeout(async () => {
+      try {
+        const items = await fetchQuickResults(value);
+        renderResults(results, items, value, scope);
+      } catch {}
+    }, 220);
   });
 
   setTimeout(() => field.querySelector('input')?.focus(), 40);
@@ -463,7 +472,6 @@ function openOnboarding() {
   host.innerHTML = `
     <div class="z-onboard" role="dialog" aria-modal="true" aria-labelledby="z-onboard-title">
       <div class="z-onboard-inner">
-        <span class="z-onboard-mark">${cloverSvg(40)}</span>
         <h1 id="z-onboard-title">Welcome to zoobra</h1>
         <p class="z-onboard-sub">Anime and movies in one place. How are you watching today?</p>
         <div class="z-onboard-choices">
@@ -479,14 +487,12 @@ function openOnboarding() {
     {
       value: 'desktop',
       title: 'Desktop',
-      body: 'Wide shelves, a full top bar and bigger artwork. Best on a laptop, monitor or TV browser.',
-      art: `<svg viewBox="0 0 96 64" aria-hidden="true"><rect x="6" y="8" width="84" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M34 56h28" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M48 52v4" stroke="currentColor" stroke-width="2.4"/><rect x="14" y="16" width="26" height="16" rx="3" fill="currentColor" opacity=".25"/><rect x="44" y="16" width="14" height="16" rx="3" fill="currentColor" opacity=".18"/><rect x="62" y="16" width="20" height="7" rx="3" fill="currentColor" opacity=".3"/></svg>`
+      body: 'Full top bar and wide poster grids. Best on a laptop, monitor or TV browser.'
     },
     {
       value: 'mobile',
       title: 'Mobile',
-      body: 'Compact header, bottom navigation and thumb-friendly rows. Best on a phone.',
-      art: `<svg viewBox="0 0 96 64" aria-hidden="true"><rect x="34" y="4" width="28" height="56" rx="7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M44 9h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="39" y="17" width="18" height="20" rx="3" fill="currentColor" opacity=".25"/><path d="M40 50h16M40 54h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".6"/></svg>`
+      body: 'Compact header and bottom navigation. Best on a phone.'
     }
   ];
 
@@ -499,10 +505,8 @@ function openOnboarding() {
       variant: 'elevated',
       children: M3.createRawSnippet(() => ({
         render: () => `<span class="z-onboard-card-inner">
-          <span class="z-onboard-art">${choice.art}</span>
           <span class="z-onboard-name">${escapeHtml(choice.title)}</span>
           <span class="z-onboard-body">${escapeHtml(choice.body)}</span>
-          <span class="z-onboard-cta">Use ${escapeHtml(choice.title.toLowerCase())} layout</span>
         </span>`
       })),
       onclick: () => {

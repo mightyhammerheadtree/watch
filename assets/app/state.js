@@ -31,7 +31,7 @@ const DEFAULT_SETTINGS = {
   autoplay_next: true,
   autoskip_intro: false,
   autoskip_outro: false,
-  ambient_mode: true,
+  ambient_mode: false,
   pause_history: false,
   hide_spoilers: true
 };
@@ -100,6 +100,15 @@ let currentSettings = (() => {
   if (!MATURITY_LEVELS.some((l) => l.value === merged.maturity_rating)) {
     merged.maturity_rating = DEFAULT_SETTINGS.maturity_rating;
   }
+  // Calm-by-default migration: earlier builds switched the blurred ambient
+  // glow on for everyone. Turn it off once; people can re-enable it.
+  try {
+    if (!localStorage.getItem('zoobra_calm_v1')) {
+      merged.ambient_mode = false;
+      localStorage.setItem('zoobra_calm_v1', '1');
+      localStorage.setItem(KEYS.settings, JSON.stringify(merged));
+    }
+  } catch {}
   return merged;
 })();
 

@@ -5,10 +5,10 @@ a single Material 3 app with two identities you can flip between at any time.
 
 | Mode | Identity | Content |
 |---|---|---|
-| **Anime** | mint green accent, a very light four-leaf-clover motif | Kitsu/Jikan catalogue, simulcast schedule, multi-server episode playback |
-| **Movies** | blood-orange accent with a burnt-orange secondary, film-strip texture | TMDB catalogue, trailers, streaming availability, cast & seasons |
+| **Anime** | dim sage accent, a small four-leaf-clover mark | Kitsu/Jikan catalogue, simulcast schedule, multi-server episode playback |
+| **Movies** | dim clay accent, a simple film-frame mark | TMDB catalogue, trailers, streaming availability, cast & seasons |
 
-Switch with the picture toggle in the header (or Settings → Appearance → Content mode).
+Switch with the two small marks in the header (or Settings → Appearance → Content mode).
 The accent, nav, search scope and home page change with the mode; the app never reloads.
 
 ## Highlights
@@ -19,9 +19,9 @@ The accent, nav, search scope and home page change with the mode; the app never 
 - **Two layouts, remembered** — the first visit asks *Desktop* or *Mobile*; the choice is
   stored and can be changed any time in Settings → Appearance (Auto / Desktop / Mobile).
   Mobile gets a compact header, bottom navigation and thumb-sized rows.
-- **Streaming-home layout** — immersive hero carousel, peeking rails with M3 arrows,
-  numbered Top 10 row, continued watching, My List and genre chips (Hulu-inspired,
-  plus a hero carousel, genre rows and a personal list).
+- **Calm home layout** — one hero spotlight, a compact Continue watching grid and a
+  tabbed Discover grid (Trending, Top rated, This season, Popular, Upcoming). Same
+  rhythm for Movies & TV. No rails, no numbered rows, no texture layers.
 - **One My List** for anime and cinema, stored locally.
 - **Typed design system** — *Manrope* for display/headlines, *Nunito Sans* for body and
   M3 component text, both self-hosted (no Google Fonts request at runtime).

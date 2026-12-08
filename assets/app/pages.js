@@ -2,7 +2,6 @@
  * zoobra — anime views (Home, Browse, Schedule, Details, Watch, History, Settings)
  * Built natively with m3svelte.js components & Material 3 dark tokens.
  */
-import { ICONS, svgIcon } from './icons.js';
 import {
   Card,
   M3,
@@ -33,10 +32,8 @@ import {
   getEpisodeViews,
   getHome,
   getReaction,
-  getRecent,
   getSchedule,
   getServers,
-  hydrateRatings,
   postThread,
   resolveStream,
   searchAnime,
@@ -44,16 +41,14 @@ import {
   toggleReaction
 } from './engine.js';
 import {
-  MATURITY_LEVELS,
   clearHistory,
-  filterByMaturity,
+  asList,
   getAltTitle,
   getEpisodeProgress,
   getHistory,
   getHistoryEntry,
   getSettings,
   getTitle,
-  isAllowedByMaturity,
   maturityLabel,
   removeHistoryItem,
   resetSettings,
@@ -62,17 +57,14 @@ import {
 } from './state.js';
 import { href, navigate } from './router.js';
 import { mountPlayer, renderCommentBodyHtml } from './player.js';
-import { cloverSvg, setTitle } from './theme.js';
+import { setTitle } from './theme.js';
 import {
   completeOnboarding,
   getMovieHistory,
-  getMyList,
   getMode,
-  isInMyList,
   replayOnboarding,
   setLayout,
   setMode,
-  toggleMyList,
   applyLayout,
   applyMode
 } from './state.js';
@@ -81,41 +73,6 @@ const { ConnectedButtons } = M3;
 
 function setDocTitle(sub) {
   setTitle(sub);
-}
-
-// Patch rating badges in place once accurate Jikan TV/MPAA ratings load.
-// Cards render instantly with Kitsu-guide fallbacks; this upgrades them.
-function hydrateRatingBadges(container) {
-  const pills = [...container.querySelectorAll('[data-rating-pill]')];
-  if (!pills.length) return;
-  // Titles whose Kitsu guide is already a full MAL rating ("PG-13 - Teens 13
-  // or older") are accurate on their own — only upgrade the rough ones.
-  // Cap the lookup queue: the home screen can show 90+ cards and Jikan is
-  // rate-limited, so we only refine the first shelf-and-a-half.
-  const ids = [...new Set(
-    pills
-      .filter((p) => p.dataset.ratingExact !== '1' && p.dataset.malId)
-      .map((p) => p.dataset.malId)
-  )].slice(0, 32);
-  if (!ids.length) return;
-
-  const apply = (id, rec) => {
-    if (!rec?.label) return;
-    const safeId = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(id) : String(id).replace(/(["\\])/g, '\\$1');
-    container.querySelectorAll(`[data-rating-pill][data-mal-id="${safeId}"]`).forEach((pill) => {
-      if (!pill.isConnected) return;
-      const labelEl = pill.querySelector('[data-rating-label]');
-      if (labelEl) labelEl.textContent = rec.label;
-      if (rec.level > 0) pill.hidden = false;
-      pill.dataset.ratingExact = '1';
-    });
-  };
-
-  try {
-    hydrateRatings(ids, apply);
-  } catch {
-    // Offline / rate-limited: the fallback labels stay as they are.
-  }
 }
 
 // One consistent tab bar (m3svelte VariableTabs) used by every section.
@@ -191,7 +148,7 @@ export async function renderHomePage(container, scope) {
             : `<h1 class="z-hero-title">${escapeHtml(title)}</h1>`}
           <div class="z-hero-meta">
             ${meta.map((m) => `<span>${escapeHtml(m)}</span>`).join('')}
-            <span data-rating-pill data-mal-id="${escapeHtml(item.id)}" data-rating-exact="${item.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+            <span ${ratingLabel ? '' : 'hidden'}>${escapeHtml(ratingLabel)}</span>
           </div>
           <p class="z-hero-desc">${escapeHtml(desc)}</p>
           <div class="z-hero-actions">
@@ -209,7 +166,6 @@ export async function renderHomePage(container, scope) {
 
     heroScope.button(heroHost.querySelector('#hero-watch'), {
       label: hist ? `Resume ep ${watchEp}` : 'Watch now',
-      icon: ICONS.play,
       variant: 'filled',
       size: 'm',
       href: href(`/watch/${item.id}/${watchEp}`)
@@ -304,7 +260,7 @@ export async function renderHomePage(container, scope) {
     const homeData = await getHome();
     if (scope.destroyed) return;
 
-    const shelf = (key) => filterByMaturity(homeData[key] || []);
+    const shelf = (key) => asList(homeData[key] || []);
     const trending = shelf('trending');
     const seasonal = shelf('seasonal');
     const top = shelf('top');
@@ -323,17 +279,15 @@ export async function renderHomePage(container, scope) {
     renderTabs();
     renderShelf(activeShelf);
 
-    spotlights = filterByMaturity(trending.length ? trending : popular).slice(0, 6);
+    spotlights = asList(trending.length ? trending : popular).slice(0, 6);
     if (spotlights.length) renderHeroSlide(0);
     else heroHost.innerHTML = '';
-    hydrateRatingBadges(container);
   } catch {
     if (scope.destroyed) return;
     heroHost.innerHTML = '';
     tabsHost.hidden = true;
     grid.innerHTML = '';
     createEmptyState(grid, {
-      icon: ICONS.warning,
       title: 'Could not reach the anime catalogue',
       body: 'Kitsu is not answering right now. Try again or switch to Movies.',
       actionLabel: 'Retry',
@@ -472,12 +426,11 @@ export async function renderBrowsePage(container, scope, route) {
     if (scope.destroyed || mySeq !== fetchSeq) return;
 
     if (!append) grid.innerHTML = '';
-    const list = filterByMaturity(data.results || []);
+    const list = asList(data.results || []);
 
     if (!append && list.length === 0) {
       statusText.textContent = 'No matching anime found.';
       createEmptyState(grid, {
-        icon: ICONS.search,
         title: 'No anime matched those filters',
         body: 'Try relaxing a genre or clearing the year/season filter.',
         actionLabel: 'Reset filters',
@@ -500,7 +453,6 @@ export async function renderBrowsePage(container, scope, route) {
     list.forEach((anime) => {
       grid.appendChild(createAnimeCardElement(anime, resultsScope));
     });
-    hydrateRatingBadges(container);
 
     const shown = grid.querySelectorAll('.z-card').length;
     statusText.textContent = data.total
@@ -573,7 +525,6 @@ export async function renderBrowsePage(container, scope, route) {
   const browseToggleSlot = container.querySelector('#browse-filter-toggle');
   scope.button(browseToggleSlot, {
     label: 'Filters',
-    icon: ICONS.tune,
     variant: 'outlined',
     size: 'xs',
     onclick: () => {
@@ -585,7 +536,6 @@ export async function renderBrowsePage(container, scope, route) {
 
   scope.button(container.querySelector('#browse-reset-slot'), {
     label: 'Reset Filters',
-    icon: ICONS.close,
     variant: 'tonal',
     size: 'xs',
     onclick: () => navigate('/browse')
@@ -593,7 +543,6 @@ export async function renderBrowsePage(container, scope, route) {
 
   scope.button(container.querySelector('#browse-more-btn'), {
     label: 'Load More Anime',
-    icon: ICONS.add,
     variant: 'tonal',
     size: 'm',
     onclick: () => {
@@ -627,7 +576,7 @@ export async function renderSchedulePage(container, scope) {
         <div>
           <h1>Weekly Schedule</h1>
         </div>
-        <div class="b-tz-pill">${svgIcon(ICONS.calendar, 16)} <span id="sched-clock">${escapeHtml(tz)}</span></div>
+        <div class="b-tz-pill"> <span id="sched-clock">${escapeHtml(tz)}</span></div>
       </header>
 
       <div class="b-sched-controls">
@@ -678,7 +627,7 @@ export async function renderSchedulePage(container, scope) {
   let listScope = null;
   let filterChipScope = null;
 
-  const allItems = filterByMaturity(await getSchedule());
+  const allItems = asList(await getSchedule());
   if (scope.destroyed) return;
 
   const renderFilterChips = () => {
@@ -728,7 +677,6 @@ export async function renderSchedulePage(container, scope) {
 
     if (!dayItems.length) {
       createEmptyState(listEl, {
-        icon: ICONS.calendar,
         title: 'No scheduled episodes for this filter',
         body: 'Pick another day of the week or switch back to All Releases.',
         actionLabel: 'Reset filter',
@@ -775,10 +723,10 @@ export async function renderSchedulePage(container, scope) {
               <span class="z-pill">EP ${escapeHtml(item.episode || 1)}</span>
               <span class="z-pill${item.is_dub ? ' z-pill--accent' : ''}">${item.is_dub ? 'DUB' : 'SUB'}</span>
               ${item.average_score ? `<span class="z-pill z-pill--score">${(item.average_score / 10).toFixed(1)}</span>` : ''}
-              <span class="z-pill z-pill--rating" data-rating-pill data-mal-id="${escapeHtml(item.id)}" data-rating-exact="${item.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+              <span class="z-pill z-pill--rating" ${ratingLabel ? '' : 'hidden'}>${escapeHtml(ratingLabel)}</span>
             </span>
           </span>
-          <span class="z-sched-cta">${svgIcon(aired ? ICONS.play : ICONS.info, 16)}<span>${aired ? 'Watch' : 'Details'}</span></span>
+          <span class="z-sched-cta"><span>${aired ? 'Watch' : 'Details'}</span></span>
         </span>
       `;
 
@@ -795,8 +743,7 @@ export async function renderSchedulePage(container, scope) {
       }
       listEl.appendChild(row);
     });
-    hydrateRatingBadges(container);
-  };
+    };
 
   mountTabBar(
     container.querySelector('#sched-day-tabs'),
@@ -839,7 +786,6 @@ export async function renderAnimePage(container, scope, route) {
   if (!info) {
     container.innerHTML = '<div class="b-page" id="det-error"></div>';
     createEmptyState(container.querySelector('#det-error'), {
-      icon: ICONS.warning,
       title: "Couldn't load anime details",
       body: 'This ID might not exist or the metadata service timed out.',
       actionLabel: 'Back to home',
@@ -855,7 +801,6 @@ export async function renderAnimePage(container, scope, route) {
   const hist = getHistoryEntry(info.id);
   const resumeEp = hist?.ep_num || 1;
   const ratingLabel = maturityLabel(info);
-  const ratingAllowed = isAllowedByMaturity(info);
   const statusMap = {
     RELEASING: 'Airing Now',
     NOT_YET_RELEASED: 'Upcoming',
@@ -881,7 +826,7 @@ export async function renderAnimePage(container, scope, route) {
               <span class="b-pill">${escapeHtml(info.format || 'TV')}</span>
               ${info.season || info.year ? `<span class="b-pill">${escapeHtml([info.season, info.year].filter(Boolean).join(' '))}</span>` : ''}
               <span class="b-pill">${escapeHtml(epCount)} episodes</span>
-              <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(info.id)}" data-rating-exact="${info.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+              <span class="b-pill b-pill-rating" ${ratingLabel ? '' : 'hidden'}>${escapeHtml(ratingLabel)}</span>
             </div>
 
             ${info.clear_logo
@@ -894,7 +839,6 @@ export async function renderAnimePage(container, scope, route) {
 
             <div class="b-detail-actions">
               <span id="det-watch-btn"></span>
-              <span id="det-list-btn"></span>
               <span id="det-share-btn"></span>
             </div>
           </div>
@@ -919,12 +863,6 @@ export async function renderAnimePage(container, scope, route) {
       </section>
 
       <section class="b-tab-panel" data-panel="overview" hidden>
-        ${!ratingAllowed && ratingLabel ? `
-          <div class="b-rating-warn" style="margin-bottom:1rem">
-            ${svgIcon(ICONS.shield, 18)}
-            <span>This title is rated ${escapeHtml(ratingLabel)} and exceeds your maturity setting.</span>
-          </div>
-        ` : ''}
         <div class="b-overview-grid">
           <div>
             <h2 class="z-rail-title">Synopsis</h2>
@@ -952,36 +890,13 @@ export async function renderAnimePage(container, scope, route) {
   // Primary Watch / Resume button
   scope.button(container.querySelector('#det-watch-btn'), {
     label: hist ? `Resume Episode ${resumeEp}` : 'Watch Episode 1',
-    icon: ICONS.play,
     variant: 'filled',
     size: 'm',
     href: href(`/watch/${info.id}/${resumeEp}`)
   });
 
-  const animeListed = isInMyList('anime', info.id);
-  scope.button(container.querySelector('#det-list-btn'), {
-    label: animeListed ? 'In My List' : 'My List',
-    icon: animeListed ? ICONS.check : ICONS.add,
-    variant: 'outlined',
-    size: 'm',
-    onclick: () => {
-      const added = toggleMyList({
-        kind: 'anime',
-        id: String(info.id),
-        title: getTitle(info),
-        poster: info.poster,
-        banner: info.banner,
-        year: info.year,
-        format: info.format,
-        score: info.average_score
-      });
-      toast(added ? 'Added to My List' : 'Removed from My List');
-      navigate(location.pathname + location.search);
-    }
-  });
-
   scope.button(container.querySelector('#det-share-btn'), {
-    icon: ICONS.share,
+    label: 'Copy link',
     variant: 'text',
     size: 'm',
     title: 'Copy link',
@@ -1022,8 +937,8 @@ export async function renderAnimePage(container, scope, route) {
   }
 
   // Relations + recommendations render once, into their own panels
-  const relatedItems = filterByMaturity(info.relations).slice(0, 18);
-  const recommendedItems = filterByMaturity(info.recommendations).slice(0, 18);
+  const relatedItems = asList(info.relations).slice(0, 18);
+  const recommendedItems = asList(info.recommendations).slice(0, 18);
   if (relatedItems.length) {
     const relGrid = container.querySelector('#det-relations-grid');
     relatedItems.forEach((rel) => {
@@ -1058,8 +973,7 @@ export async function renderAnimePage(container, scope, route) {
     'episodes',
     (val) => {
       panels.forEach((p) => { p.hidden = p.dataset.panel !== val; });
-      hydrateRatingBadges(container);
-    },
+        },
     scope
   );
 
@@ -1086,14 +1000,14 @@ export async function renderAnimePage(container, scope, route) {
         const s2 = document.createElement('span');
         el.append(s1, s2);
         sub.button(s1, {
-          icon: ICONS.gridView,
+          label: 'Cards',
           variant: epLayout === 'grid' ? 'filled' : 'tonal',
           size: 'xs',
           title: 'Rich episode cards',
           onclick: () => { epLayout = 'grid'; renderModeButtons(); renderEpisodes(); }
         });
         sub.button(s2, {
-          icon: ICONS.viewList,
+          label: 'Compact',
           variant: epLayout === 'compact' ? 'filled' : 'tonal',
           size: 'xs',
           title: 'Compact number grid',
@@ -1178,7 +1092,7 @@ export async function renderAnimePage(container, scope, route) {
           <div class="b-ep-thumb">
             ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : ''}
             <span class="z-pill z-pill--accent b-ep-num-badge">EP ${ep.ep_num}</span>
-            ${prog.watched ? `<span class="b-ep-watched-tag">${svgIcon(ICONS.check, 13)} Watched</span>` : ''}
+            ${prog.watched ? `<span class="b-ep-watched-tag"> Watched</span>` : ''}
             ${pct > 0 ? `<div class="b-card-progress"><div class="b-card-progress-fill" style="width:${pct}%"></div></div>` : ''}
           </div>
           <div class="b-ep-body">
@@ -1210,7 +1124,6 @@ export async function renderAnimePage(container, scope, route) {
   scope.textField(container.querySelector('#det-ep-search'), {
     label: 'Find episode…',
     value: '',
-    leadingIcon: ICONS.search,
     oninput: (val) => {
       epFilter = val;
       renderRangeChips();
@@ -1228,7 +1141,6 @@ export async function renderAnimePage(container, scope, route) {
     epCardScope?.destroy();
   });
 
-  hydrateRatingBadges(container);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1241,6 +1153,7 @@ export async function renderWatchPage(container, scope, route) {
 
   let activeAudio = route.query.get('audio') || settings.source_type || 'sub';
   let activeServer = route.query.get('server') || settings.default_server || 'bee';
+  if (!getServers().some((srv) => srv.id === activeServer)) activeServer = 'bee';
   let theaterMode = false;
 
   container.innerHTML = `
@@ -1344,7 +1257,7 @@ export async function renderWatchPage(container, scope, route) {
 
     // If initial server failed (e.g. Bee has no stream for this ep), auto-try Cloud -> Mega -> Zoro!
     if ((!res || !res.ok) && tryAutoFallback) {
-      const fallbackOrder = ['cloud', 'mega', 'zoro', 'adp'].filter((s) => s !== activeServer);
+      const fallbackOrder = ['animegg', 'mega', 'zoro', 'kissa'].filter((s) => s !== activeServer);
       for (const candidate of fallbackOrder) {
         const fb = await resolveStream(animeId, epNum, activeAudio, candidate, {
           startAt: savedProg.progress,
@@ -1412,7 +1325,7 @@ export async function renderWatchPage(container, scope, route) {
     serverWrap.innerHTML = '';
 
     controlsScope.button(prevSlot, {
-      icon: ICONS.skipPrev,
+      label: 'Previous',
       variant: 'tonal',
       size: 'xs',
       disabled: epNum <= 1,
@@ -1421,7 +1334,7 @@ export async function renderWatchPage(container, scope, route) {
     });
 
     controlsScope.button(nextSlot, {
-      icon: ICONS.skipNext,
+      label: 'Next',
       variant: 'tonal',
       size: 'xs',
       disabled: epNum >= maxEp,
@@ -1447,7 +1360,6 @@ export async function renderWatchPage(container, scope, route) {
       },
       {
         label: 'Theater',
-        icon: ICONS.cinema,
         selected: theaterMode,
         onclick: () => {
           theaterMode = !theaterMode;
@@ -1470,7 +1382,6 @@ export async function renderWatchPage(container, scope, route) {
       togglesWrap.appendChild(s);
       controlsScope.chip(s, {
         label: t.label,
-        icon: t.icon || null,
         variant: 'input',
         selected: t.selected,
         onclick: t.onclick
@@ -1485,7 +1396,6 @@ export async function renderWatchPage(container, scope, route) {
         el.append(sSub, sDub);
         sub.button(sSub, {
           label: 'SUB',
-          icon: ICONS.subtitles,
           variant: activeAudio === 'sub' ? 'filled' : 'tonal',
           size: 'xs',
           onclick: () => {
@@ -1498,7 +1408,6 @@ export async function renderWatchPage(container, scope, route) {
         });
         sub.button(sDub, {
           label: 'DUB',
-          icon: ICONS.mic,
           variant: activeAudio === 'dub' ? 'filled' : 'tonal',
           size: 'xs',
           onclick: () => {
@@ -1518,7 +1427,6 @@ export async function renderWatchPage(container, scope, route) {
       serverWrap.appendChild(slot);
       controlsScope.chip(slot, {
         label: srv.name,
-        icon: ICONS.dns,
         variant: 'input',
         selected: activeServer === srv.id,
         title: srv.tip,
@@ -1621,7 +1529,6 @@ export async function renderWatchPage(container, scope, route) {
         headline: e.name || `Episode ${e.ep_num}`,
         supporting: isCurrent ? 'Now playing' : prog.watched ? 'Watched' : '',
         lines: 3,
-        trailing: rawSnippet(svgIcon(isCurrent ? ICONS.play : prog.watched ? ICONS.check : ICONS.chevronRight, 18))
       });
       const node = row.querySelector('.m3-container');
       if (node) {
@@ -1639,7 +1546,6 @@ export async function renderWatchPage(container, scope, route) {
   scope.textField(container.querySelector('#watch-ep-search'), {
     label: 'Filter episodes…',
     value: '',
-    leadingIcon: ICONS.search,
     oninput: (val) => {
       sbSearch = val;
       renderSidebarRanges();
@@ -1666,7 +1572,7 @@ export async function renderWatchPage(container, scope, route) {
           <a href="${escapeHtml(href(`/anime/${animeId}`))}" class="b-watch-anime-title">${escapeHtml(animeTitle)}</a>
           <p class="b-muted">
             ${escapeHtml([animeInfo.format || 'TV', animeInfo.year, animeInfo.status === 'RELEASING' ? 'Airing' : 'Finished'].filter(Boolean).join(' · '))}
-            <span data-rating-pill data-mal-id="${escapeHtml(animeId)}" data-rating-exact="${animeInfo?.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}> · Rated <span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+            <span ${ratingLabel ? '' : 'hidden'}> · Rated ${escapeHtml(ratingLabel)}</span>
             <span id="watch-views-pill"></span>
           </p>
           ${animeInfo.seasons?.length > 1 ? `
@@ -1705,7 +1611,6 @@ export async function renderWatchPage(container, scope, route) {
       const liked = rxState.reaction === 'like';
       likeScope.button(likeSlot, {
         label: rxState.likes > 0 ? String(rxState.likes) : 'Like',
-        icon: ICONS.thumbUp,
         variant: liked ? 'filled' : 'tonal',
         size: 'xs',
         onclick: async () => {
@@ -1723,21 +1628,19 @@ export async function renderWatchPage(container, scope, route) {
 
     metaScope.button(metaCard.querySelector('#watch-dl-btn'), {
       label: 'Download',
-      icon: ICONS.download,
       variant: 'tonal',
       size: 'xs',
       onclick: async () => {
         const links = await getDownloadLinks(animeId, epNum, activeAudio);
         openM3Dialog({
           headline: `Download Episode ${epNum}`,
-          icon: ICONS.download,
           renderBody: (el) => {
             el.innerHTML = `
               <div class="b-dl-links">
                 ${links.map((l) => `
                   <a class="b-dl-row" href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" data-external>
                     <span>${escapeHtml(l.name)}</span>
-                    ${svgIcon(ICONS.openInNew, 18)}
+
                   </a>
                 `).join('')}
               </div>
@@ -1751,7 +1654,7 @@ export async function renderWatchPage(container, scope, route) {
     });
 
     metaScope.button(metaCard.querySelector('#watch-share-btn'), {
-      icon: ICONS.share,
+      label: 'Share',
       variant: 'text',
       size: 'xs',
       title: 'Share episode',
@@ -1785,7 +1688,6 @@ export async function renderWatchPage(container, scope, route) {
   // ───────── Episode Comments / Discussions ─────────
   await mountCommentsSection(container, scope, animeId, epNum);
 
-  hydrateRatingBadges(container);
 
   scope.onCleanup(() => {
     playerHandle?.destroy();
@@ -1839,7 +1741,7 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
     gifPreview.hidden = false;
     gifPreview.innerHTML = `
       <img src="${escapeHtml(draftGif)}" alt="Selected GIF" />
-      <button type="button" class="b-gif-remove" aria-label="Remove GIF">${svgIcon(ICONS.close, 16)}</button>
+      <button type="button" class="b-gif-remove" aria-label="Remove GIF"></button>
     `;
     gifPreview.querySelector('.b-gif-remove')?.addEventListener('click', () => {
       draftGif = '';
@@ -1849,13 +1751,11 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
 
   scope.button(composerEl.querySelector('#cm-gif-btn'), {
     label: 'GIF',
-    icon: ICONS.gif,
     variant: 'tonal',
     size: 'xs',
     onclick: () => {
       openM3Dialog({
         headline: 'Choose a Reaction GIF',
-        icon: ICONS.gif,
         renderBody: (bodyEl, dScope, close) => {
           bodyEl.innerHTML = `
             <div id="gif-q-slot" style="margin-bottom:0.75rem"></div>
@@ -1881,7 +1781,6 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
           dScope.textField(bodyEl.querySelector('#gif-q-slot'), {
             label: 'Search GIFs (e.g. hype, laugh, shocked)…',
             value: '',
-            leadingIcon: ICONS.search,
             oninput: (v) => {
               clearTimeout(t);
               t = setTimeout(() => loadGifs(v), 350);
@@ -1898,7 +1797,6 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
 
   scope.button(composerEl.querySelector('#cm-submit-btn'), {
     label: 'Post Comment',
-    icon: ICONS.comment,
     variant: 'filled',
     size: 'xs',
     onclick: async () => {
@@ -1964,11 +1862,11 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
             </div>
             <div class="b-thread-actions">
               <button type="button" class="b-th-act ${th.reaction === 'like' ? 'is-liked' : ''}" data-like="${escapeHtml(th.id)}">
-                ${svgIcon(ICONS.thumbUp, 14)} <span>${th.likes || 0}</span>
+                 <span>${th.likes || 0}</span>
               </button>
               ${th.user.id === curUserId ? `
                 <button type="button" class="b-th-act" data-del="${escapeHtml(th.id)}">
-                  ${svgIcon(ICONS.delete, 14)} Delete
+                   Delete
                 </button>
               ` : ''}
             </div>
@@ -2044,14 +1942,12 @@ export async function renderHistoryPage(container, scope) {
 
   scope.button(container.querySelector('#hist-clear-slot'), {
     label: 'Clear History',
-    icon: ICONS.delete,
     variant: 'tonal',
     size: 'xs',
     onclick: () => {
       if (!getHistory().length) return toast('History is already empty');
       openM3Dialog({
         headline: 'Clear all watch history?',
-        icon: ICONS.delete,
         renderBody: (el) => {
           el.innerHTML = `<p class="b-muted">This removes your saved playback timestamps on this device.</p>`;
         },
@@ -2077,7 +1973,6 @@ export async function renderHistoryPage(container, scope) {
   scope.textField(container.querySelector('#hist-search'), {
     label: 'Filter history…',
     value: '',
-    leadingIcon: ICONS.search,
     oninput: (v) => { filterText = v; renderRows(); }
   });
 
@@ -2093,7 +1988,6 @@ export async function renderHistoryPage(container, scope) {
 
     if (!list.length) {
       createEmptyState(wrap, {
-        icon: ICONS.history,
         title: 'No watch history yet',
         body: 'Episodes you watch will automatically save your progress here.',
         actionLabel: 'Explore anime',
@@ -2132,14 +2026,13 @@ export async function renderHistoryPage(container, scope) {
 
       listScope.button(row.querySelector('.hist-resume'), {
         label: 'Resume',
-        icon: ICONS.play,
         variant: 'filled',
         size: 'xs',
         href: href(`/watch/${item.anime_id}/${item.ep_num || 1}`)
       });
 
       listScope.button(row.querySelector('.hist-del'), {
-        icon: ICONS.close,
+        label: 'Remove',
         variant: 'text',
         size: 'xs',
         title: 'Remove',
@@ -2224,13 +2117,6 @@ export async function renderSettingsPage(container, scope) {
               <div id="set-lang-select" style="min-width:11rem"></div>
             </div>
 
-            <div class="b-set-row">
-              <div>
-                <strong>Maturity Rating</strong>
-                <p class="b-muted">Only show titles rated at or below this level</p>
-              </div>
-              <div id="set-maturity-select" style="min-width:11rem"></div>
-            </div>
           </section>
 
           <section class="b-settings-card">
@@ -2257,11 +2143,8 @@ export async function renderSettingsPage(container, scope) {
           </section>
 
           <section class="b-settings-card">
-            <h2>Network</h2>
-            <p class="b-muted">Resilient connectivity and local cache.</p>
-
-            <div class="b-set-switches" id="set-network-switches"></div>
-
+            <h2>Local data</h2>
+            <p class="b-muted">Everything the app stores lives in this browser.</p>
             <div class="b-set-actions-row">
               <span id="set-clear-cache-btn"></span>
             </div>
@@ -2323,7 +2206,6 @@ export async function renderSettingsPage(container, scope) {
 
     innerScope.button(container.querySelector('#set-onboard-btn'), {
       label: 'Show chooser',
-      icon: ICONS.devices,
       variant: 'tonal',
       size: 'xs',
       onclick: () => {
@@ -2341,16 +2223,6 @@ export async function renderSettingsPage(container, scope) {
         { value: 'native', text: 'Native (日本語)' }
       ],
       onchange: (v) => updateSettings({ title_lang: v })
-    });
-
-    innerScope.select(container.querySelector('#set-maturity-select'), {
-      label: 'Maturity Rating',
-      value: s.maturity_rating,
-      options: MATURITY_LEVELS.map((l) => ({ value: l.value, text: l.label })),
-      onchange: (v) => {
-        updateSettings({ maturity_rating: v });
-        toast(`Maturity filter set to ${MATURITY_LEVELS.find((l) => l.value === v)?.label || v}`);
-      }
     });
 
     innerScope.mount(ConnectedButtons, container.querySelector('#set-audio-group'), {
@@ -2402,33 +2274,8 @@ export async function renderSettingsPage(container, scope) {
       });
     });
 
-    // Network switches
-    const netWrap = container.querySelector('#set-network-switches');
-    [
-      { key: 'wisp_enabled', title: 'Wisp Fallback', sub: 'Route blocked requests through the Wisp tunnel when a direct fetch fails' }
-    ].forEach((row) => {
-      const labelEl = document.createElement('label');
-      labelEl.className = 'b-set-switch-row';
-      labelEl.innerHTML = `
-        <div>
-          <strong>${escapeHtml(row.title)}</strong>
-          <p class="b-muted">${escapeHtml(row.sub)}</p>
-        </div>
-        <span class="sw-slot"></span>
-      `;
-      netWrap.appendChild(labelEl);
-      innerScope.switchControl(labelEl.querySelector('.sw-slot'), {
-        checked: Boolean(s[row.key]),
-        onchange: (e) => {
-          updateSettings({ [row.key]: e.target.checked });
-          toast(e.target.checked ? 'Wisp fallback enabled' : 'Wisp fallback disabled');
-        }
-      });
-    });
-
     innerScope.button(container.querySelector('#set-clear-cache-btn'), {
       label: 'Purge Metadata Cache',
-      icon: ICONS.delete,
       variant: 'tonal',
       size: 'xs',
       onclick: () => {
@@ -2443,133 +2290,6 @@ export async function renderSettingsPage(container, scope) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 8. NOTIFICATIONS & RELEASE ALERTS VIEW
-// ═══════════════════════════════════════════════════════════════════════════
-export async function renderNotificationsPage(container, scope) {
-  setDocTitle('Notifications');
-  container.innerHTML = `
-    <div class="b-page b-notifications-page">
-      <header class="b-page-header">
-        <div>
-          <h1>Notifications</h1>
-        </div>
-        <div id="notif-sched-btn"></div>
-      </header>
-      <div id="notif-list" class="b-sched-list">
-        <div class="b-center-loader" id="notif-loader"></div>
-      </div>
-    </div>
-  `;
-
-  scope.loader(container.querySelector('#notif-loader'), 48, true);
-  scope.button(container.querySelector('#notif-sched-btn'), {
-    label: 'Full Schedule',
-    icon: ICONS.calendar,
-    variant: 'tonal',
-    size: 'xs',
-    href: href('/schedule')
-  });
-
-  const [schedule, recent] = await Promise.all([
-    getSchedule(),
-    getRecent(1, 16)
-  ]);
-  if (scope.destroyed) return;
-
-  // Highlight shows the user has watched before
-  const trackedIds = new Set(getHistory().map((h) => String(h.anime_id)));
-
-  const now = Date.now();
-  const recentAired = filterByMaturity(schedule)
-    .filter((s) => s.airing_at <= now && now - s.airing_at < 72 * 3600 * 1000)
-    .sort((a, b) => b.airing_at - a.airing_at);
-
-  const feed = [];
-  const seen = new Set();
-
-  for (const item of recentAired) {
-    if (seen.has(item.id)) continue;
-    seen.add(item.id);
-    feed.push({
-      id: item.id,
-      title: getTitle(item),
-      poster: item.poster || item.img || '',
-      ep: item.episode || 1,
-      when: timeAgo(item.airing_at),
-      tracked: trackedIds.has(String(item.id)),
-      isDub: Boolean(item.is_dub),
-      ratingLabel: maturityLabel(item)
-    });
-  }
-
-  for (const r of filterByMaturity(recent.results || [])) {
-    if (seen.has(String(r.id))) continue;
-    seen.add(String(r.id));
-    feed.push({
-      id: r.id,
-      title: getTitle(r),
-      poster: r.poster || '',
-      ep: r.ep_num || 1,
-      when: r.aired_at ? timeAgo(r.aired_at) : 'Recently',
-      tracked: trackedIds.has(String(r.id)),
-      isDub: false,
-      ratingLabel: maturityLabel(r)
-    });
-  }
-
-  // Put shows the user follows at the very top!
-  feed.sort((a, b) => Number(b.tracked) - Number(a.tracked));
-
-  const listEl = container.querySelector('#notif-list');
-  listEl.innerHTML = '';
-
-  if (!feed.length) {
-    listEl.innerHTML = `
-      <div class="b-empty-state">
-        <div class="b-empty-icon">${svgIcon(ICONS.notifications, 36)}</div>
-        <h3>All caught up!</h3>
-        <p class="b-muted">New episode drops from shows you watch will appear here.</p>
-      </div>
-    `;
-    return;
-  }
-
-  feed.slice(0, 20).forEach((n) => {
-    const row = document.createElement('article');
-    row.className = 'b-sched-item';
-    row.innerHTML = `
-      <div class="b-sched-time-col">
-        <strong class="b-sched-time">${escapeHtml(n.when)}</strong>
-        <span class="b-sched-countdown aired">${n.tracked ? 'Following' : 'New Drop'}</span>
-      </div>
-      <a href="${escapeHtml(href(`/anime/${n.id}`))}" class="b-sched-poster">
-        ${n.poster ? `<img src="${escapeHtml(n.poster)}" alt="" loading="lazy" />` : ''}
-      </a>
-      <div class="b-sched-main">
-        <a href="${escapeHtml(href(`/watch/${n.id}/${n.ep}`))}" class="b-sched-title">${escapeHtml(n.title)}</a>
-        <div class="b-sched-tags">
-          <span class="b-pill b-pill-primary">Episode ${escapeHtml(n.ep)}</span>
-          ${n.tracked ? `<span class="b-pill b-pill-accent">In Your History</span>` : ''}
-          <span class="b-pill ${n.isDub ? 'b-pill-accent' : 'b-pill-dark'}">${n.isDub ? 'DUB' : 'SUB'}</span>
-          <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(n.id)}" data-rating-exact="${n.rating_exact ? '1' : '0'}" ${n.ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(n.ratingLabel)}</span></span>
-        </div>
-      </div>
-      <div class="b-sched-actions"></div>
-    `;
-    scope.button(row.querySelector('.b-sched-actions'), {
-      label: 'Watch',
-      icon: ICONS.play,
-      variant: n.tracked ? 'filled' : 'tonal',
-      size: 'xs',
-      href: href(`/watch/${n.id}/${n.ep}`)
-    });
-    listEl.appendChild(row);
-  });
-
-  hydrateRatingBadges(container);
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
 // 9. NOT FOUND VIEW
 // ═══════════════════════════════════════════════════════════════════════════
 export function renderNotFoundPage(container, scope) {
@@ -2577,7 +2297,6 @@ export function renderNotFoundPage(container, scope) {
   container.innerHTML = `
     <div class="b-page">
       <div class="b-empty-state">
-        <div class="b-empty-icon">${svgIcon(ICONS.explore, 40)}</div>
         <h1>Lost in another world?</h1>
         <p class="b-muted">We couldn't find that page on zoobra.</p>
         <div id="nf-home" style="margin-top:1rem"></div>
@@ -2586,7 +2305,6 @@ export function renderNotFoundPage(container, scope) {
   `;
   scope.button(container.querySelector('#nf-home'), {
     label: 'Return Home',
-    icon: ICONS.home,
     variant: 'filled',
     href: href('/')
   });

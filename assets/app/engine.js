@@ -4,16 +4,15 @@
  * Sources:
  *  - Metadata, Search, Browse, Franchise & Recommendations: Kitsu JSON:API (CORS-open, key-less)
  *  - ID Mapping & Episode Metadata: ani.zip
- *  - HD Transparent ClearLogos: TMDB / Screenscape + ani.zip
+ *  - HD Transparent ClearLogos: TMDB + ani.zip
  *  - Live Weekly Airing Schedule: ReAnime (with Kitsu airing fallback)
- *  - Streams: Bee (HLS + VTT + Skips), Cloud, ADP, Mega, Zoro, GG (MP4)
- *  - Network Resilience: Direct fetch -> WispNet SharedWorker tunnel failover
+ *  - Streams: Bee / Kissa / GG (native HLS or MP4) then Mega / Zoro (sandboxed embeds)
+ *  - Network Resilience: Direct fetch with per-host timeouts and cached fallbacks
  */
 
 const KITSU_URL = 'https://kitsu.io/api/edge';
 const ANIZIP_URL = 'https://api.ani.zip/mappings';
 const TMDB_API_KEY = '3b0fa3c43dea59ff255ee83f04849655';
-const TMDB_PROXY_BASE = 'https://tmdb.screenscape.me/tmdb/3';
 const TMDB_DIRECT_BASE = 'https://api.themoviedb.org/3';
 const SUPABASE_URL = 'https://sdiudutweiotvhwpmyis.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_rulrCMOcT0vTPP1XsBS4sQ_dZZihNex';
@@ -67,34 +66,13 @@ const malSourcedIds = new Set();
 const malToAnilistCache = new Map();
 const anilistToMalCache = new Map();
 
-function wispAvailable() {
-  const wisp = window.WispNet;
-  if (!wisp) return false;
-  try {
-    if (wisp.config && wisp.config.enabled === false) return false;
-    if (typeof wisp.isCoolingDown === 'function' && wisp.isCoolingDown()) return false;
-  } catch {
-    return false;
-  }
-  return true;
-}
-
 export async function resilientFetch(url, opts = {}, timeoutMs = 8500) {
-  const raw = String(url);
-  const sameOrigin = raw.startsWith('/') || raw.startsWith('./');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const res = await rawFetch(raw, { ...opts, signal: controller.signal });
+    return await rawFetch(String(url), { ...opts, signal: controller.signal });
+  } finally {
     clearTimeout(timer);
-    return res;
-  } catch (firstErr) {
-    if (sameOrigin || !wispAvailable()) throw firstErr;
-    try {
-      return await window.WispNet.fetch(raw, opts, timeoutMs + 2500);
-    } catch {
-      throw firstErr;
-    }
   }
 }
 
@@ -188,15 +166,11 @@ export function clearEngineCache() {
   } catch {}
 }
 
-// ───────── Accurate Maturity Ratings (Jikan / MyAnimeList) ─────────
-// Jikan's `rating` field maps to TV parental guidelines for shows and
-// MPAA ratings for movies — far more accurate than Kitsu's coarse guide.
-// Ratings are static per title, so they are cached forever in localStorage.
-const RATINGS_CACHE_KEY = 'b-anime_ratings_v1';
-const JIKAN_ANIME_URL = 'https://api.jikan.moe/v4/anime';
-
-// Jikan rating string -> { tv, movie, level }
-const JIKAN_RATING_MAP = {
+// ───────── Maturity ratings (display only) ─────────
+// Kitsu's ageRatingGuide usually carries the full MAL guide string
+// ("PG-13 - Teens 13 or older"), which maps cleanly to TV/MPAA labels.
+// Nothing is filtered by these labels — they are shown on cards and details.
+const GUIDE_RATING_MAP = {
   'G - All Ages': { tv: 'TV-Y', movie: 'G', level: 0 },
   'PG - Children': { tv: 'TV-Y7', movie: 'PG', level: 7 },
   'PG-13 - Teens 13 or older': { tv: 'TV-14', movie: 'PG-13', level: 13 },
@@ -205,33 +179,12 @@ const JIKAN_RATING_MAP = {
   'Rx - Hentai': { tv: 'TV-MA', movie: 'NC-17', level: 18 }
 };
 
-let ratingsCache = (() => {
-  try {
-    return JSON.parse(localStorage.getItem(RATINGS_CACHE_KEY) || '{}');
-  } catch {
-    return {};
-  }
-})();
-
-function persistRatings() {
-  try {
-    safeStorageSet(localStorage, RATINGS_CACHE_KEY, JSON.stringify(ratingsCache));
-  } catch {}
-}
-
-export function getCachedRating(malId) {
-  return ratingsCache[String(malId)] || null;
-}
-
-// Derive a TV/MPAA rating from a Kitsu ageRatingGuide (same string format
-// as Jikan) or ageRating code. Used as an instant fallback before Jikan
-// data arrives.
 export function ratingFromGuide(guide, ageRating, isMovie) {
   const g = String(guide || '').trim();
-  const mapped = JIKAN_RATING_MAP[g];
+  const mapped = GUIDE_RATING_MAP[g];
   if (mapped) return { label: isMovie ? mapped.movie : mapped.tv, level: mapped.level };
   const a = String(ageRating || '').toUpperCase();
-  // Kitsu's numeric guide ("13+") is the most specific signal — use it first.
+  if (!g && !a) return { label: '', level: 0 };
   const numeric = g.match(/(\d+)\s*\+/);
   if (numeric) {
     const n = Number(numeric[1]);
@@ -246,95 +199,6 @@ export function ratingFromGuide(guide, ageRating, isMovie) {
   if (/^pg-13/i.test(g) || /13/.test(g)) return { label: isMovie ? 'PG-13' : 'TV-14', level: 13 };
   if (/^pg\b/i.test(g) || /7/.test(g) || a === 'PG') return { label: isMovie ? 'PG' : 'TV-Y7', level: 7 };
   return { label: isMovie ? 'G' : 'TV-Y', level: 0 };
-}
-
-function applyRatingItem(item) {
-  if (!item?.mal_id || !item.rating) return null;
-  const mapped = JIKAN_RATING_MAP[String(item.rating).trim()];
-  if (!mapped) return null;
-  const isMovie = String(item.type || '').toLowerCase() === 'movie';
-  const rec = { label: isMovie ? mapped.movie : mapped.tv, level: mapped.level };
-  ratingsCache[String(item.mal_id)] = rec;
-  return rec;
-}
-
-// Jikan exposes no bulk id filter, so ratings are fetched per title. A single
-// sequential queue keeps us inside the 3 req/s budget, and every result is
-// cached forever — so this only ever runs once per title, per browser.
-const RATING_GAP_MS = 350;
-const ratingQueue = [];
-const ratingWaiters = new Map();
-let ratingRunning = false;
-let ratingPersistTimer = null;
-
-function persistRatingsSoon() {
-  clearTimeout(ratingPersistTimer);
-  ratingPersistTimer = setTimeout(persistRatings, 900);
-}
-
-function settleRating(id, rec) {
-  const waiters = ratingWaiters.get(String(id));
-  if (!waiters) return;
-  ratingWaiters.delete(String(id));
-  for (const cb of waiters) {
-    try { cb(rec); } catch {}
-  }
-}
-
-async function runRatingQueue() {
-  if (ratingRunning) return;
-  ratingRunning = true;
-  while (ratingQueue.length) {
-    const id = ratingQueue.shift();
-    if (ratingsCache[id]) {
-      settleRating(id, ratingsCache[id]);
-      continue;
-    }
-    try {
-      const res = await resilientFetch(
-        `${JIKAN_ANIME_URL}/${encodeURIComponent(id)}`,
-        { headers: { accept: 'application/json' } },
-        8000
-      );
-      if (res.ok) {
-        const json = await res.json();
-        const rec = applyRatingItem(json?.data);
-        if (rec) {
-          persistRatingsSoon();
-          settleRating(id, rec);
-        }
-      }
-    } catch {
-      // Jikan is best-effort; Kitsu-guide fallback labels stay visible.
-    }
-    if (ratingQueue.length) await new Promise((r) => setTimeout(r, RATING_GAP_MS));
-  }
-  ratingRunning = false;
-}
-
-// Queue every uncached id. `onUpdate(malId, { label, level })` fires the
-// moment each rating arrives so badges fill in progressively.
-export function hydrateRatings(malIds, onUpdate) {
-  const ids = [...new Set((malIds || []).map(String).filter(Boolean))];
-  const out = {};
-  for (const id of ids) {
-    const cached = ratingsCache[id];
-    if (cached) {
-      out[id] = cached;
-      continue;
-    }
-    if (onUpdate) {
-      const list = ratingWaiters.get(id) || [];
-      list.push((rec) => {
-        out[id] = rec;
-        try { onUpdate(id, rec); } catch {}
-      });
-      ratingWaiters.set(id, list);
-    }
-    if (!ratingQueue.includes(id)) ratingQueue.push(id);
-  }
-  if (ratingQueue.length) runRatingQueue();
-  return out;
 }
 
 // ───────── Kitsu Helpers ─────────
@@ -365,16 +229,10 @@ function mapKitsuAnime(malId, node) {
   const score = Math.round(Number(a.averageRating) || 0);
   malSourcedIds.add(String(malId));
 
-  // Accurate TV/MPAA rating: Jikan cache first, Kitsu guide as fallback.
-  const cachedRating = getCachedRating(malId);
-  const fallbackRating = ratingFromGuide(a.ageRatingGuide, a.ageRating, fmt === 'MOVIE');
-  const rating_tv = cachedRating?.label || fallbackRating.label;
-  const rating_level = cachedRating?.level ?? fallbackRating.level;
-  // Kitsu sometimes ships the full MAL guide ("PG-13 - Teens 13 or older").
-  // When it does, the label is already exact and needs no Jikan lookup.
-  const rating_exact = Boolean(
-    cachedRating || JIKAN_RATING_MAP[String(a.ageRatingGuide || '').trim()]
-  );
+  const guideRating = ratingFromGuide(a.ageRatingGuide, a.ageRating, fmt === 'MOVIE');
+  const rating_tv = guideRating.label;
+  const rating_level = guideRating.level;
+  const rating_exact = Boolean(GUIDE_RATING_MAP[String(a.ageRatingGuide || '').trim()]);
 
   return {
     id: String(malId),
@@ -479,11 +337,7 @@ async function anizipFetch(url) {
     let res = null;
     try {
       res = await rawFetch(url, { signal: AbortSignal.timeout(5000) });
-    } catch {
-      if (wispAvailable()) {
-        try { res = await window.WispNet.fetch(url, {}, 8500); } catch { res = null; }
-      }
-    }
+    } catch {}
     try {
       if (!res || !res.ok) {
         if (res && res.status === 404) {
@@ -596,17 +450,15 @@ export async function getMalIdFromAnimeId(animeId) {
 async function fetchTmdbLogo(tmdbId, isMovie = false) {
   if (!tmdbId) return null;
   const type = isMovie ? 'movie' : 'tv';
-  for (const base of [TMDB_PROXY_BASE, TMDB_DIRECT_BASE]) {
-    try {
-      const res = await resilientFetch(`${base}/${type}/${tmdbId}/images?api_key=${TMDB_API_KEY}`, {}, 2600);
-      if (res.ok) {
-        const data = await res.json();
-        const logos = data?.logos || [];
-        const en = logos.find((l) => l.iso_639_1 === 'en') || logos.find((l) => !l.iso_639_1) || logos[0];
-        if (en?.file_path) return 'https://image.tmdb.org/t/p/w500' + en.file_path;
-      }
-    } catch {}
-  }
+  try {
+    const res = await resilientFetch(`${TMDB_DIRECT_BASE}/${type}/${tmdbId}/images?api_key=${TMDB_API_KEY}`, {}, 4000);
+    if (res.ok) {
+      const data = await res.json();
+      const logos = data?.logos || [];
+      const en = logos.find((l) => l.iso_639_1 === 'en') || logos.find((l) => !l.iso_639_1) || logos[0];
+      if (en?.file_path) return 'https://image.tmdb.org/t/p/w500' + en.file_path;
+    }
+  } catch {}
   return null;
 }
 
@@ -717,54 +569,6 @@ export async function getHome() {
     return stale;
   }
   return fetchNow();
-}
-
-export async function getRecent(page = 1, perPage = 12) {
-  const safePer = Math.min(Math.max(Number(perPage) || 12, 1), 20);
-  const cacheKey = `b-anime_cache_recent_${page}_${safePer}`;
-  const cached = getCached(cacheKey, 'session');
-  if (cached?.results?.length) return cached;
-
-  return dedupe(cacheKey, async () => {
-    const offset = (Math.max(Number(page) || 1, 1) - 1) * safePer;
-    try {
-      const json = await kitsuFetch(`/anime?sort=-updatedAt&page[limit]=20&page[offset]=${offset}&include=mappings`, 9000);
-      const allCards = mapKitsuList(json);
-      let cards = allCards.filter((c) => c.status === 'RELEASING');
-      if (!cards.length) cards = allCards.slice(0, safePer);
-      cards = cards.slice(0, safePer);
-
-      const results = cards.map((card, idx) => {
-        let epNum = Number(card.total_eps) || 0;
-        if (!epNum || epNum < 1) {
-          const start = new Date(card.start_date || '').getTime();
-          if (!isNaN(start)) {
-            const weeks = Math.floor((Date.now() - start) / (7 * 86400 * 1000)) + 1;
-            if (weeks > 0 && weeks <= 1200) epNum = weeks;
-          }
-        }
-        if (!epNum || epNum < 1) epNum = ((Number(card.mal_id || idx + 1)) % 12) + 1;
-        const airedAt = Date.now() - idx * 7200 * 1000;
-        return {
-          ...card,
-          aired_at: airedAt,
-          ep_num: epNum,
-          ep_name: `Episode ${epNum}`
-        };
-      });
-
-      const out = {
-        results,
-        total: 120,
-        current_page: Number(page),
-        has_next_page: cards.length >= safePer
-      };
-      if (results.length) setCached(cacheKey, out, 10 * 60 * 1000, 'session');
-      return out;
-    } catch {
-      return { results: [], total: 0, current_page: Number(page), has_next_page: false };
-    }
-  });
 }
 
 export async function searchAnime(params = {}) {
@@ -999,49 +803,6 @@ async function fetchKitsuFranchise(anNode, selfMalId) {
   return sibs.slice(0, 20);
 }
 
-// ───────── Authoritative franchise links (MyAnimeList via Jikan) ─────────
-// Jikan's relations endpoint lists both directions (a sequel knows its
-// prequel), which the title-prefix heuristic alone cannot guarantee.
-const MAL_RELATION_LABEL = {
-  'sequel': 'Sequel',
-  'prequel': 'Prequel',
-  'parent story': 'Parent Story',
-  'side story': 'Side Story',
-  'spin-off': 'Spin-Off',
-  'alternative setting': 'Alternate',
-  'alternative version': 'Alternate',
-  'full story': 'Full Story',
-  'summary': 'Summary',
-  'character': 'Cameo',
-  'other': 'Related'
-};
-
-async function fetchJikanRelations(malId) {
-  try {
-    const res = await resilientFetch(
-      `${JIKAN_ANIME_URL}/${encodeURIComponent(malId)}/relations`,
-      { headers: { accept: 'application/json' } },
-      7000
-    );
-    if (!res.ok) return [];
-    const json = await res.json();
-    const out = [];
-    const seen = new Set();
-    for (const group of json?.data || []) {
-      const label = MAL_RELATION_LABEL[String(group?.relation || '').toLowerCase()] || 'Related';
-      for (const entry of group?.entry || []) {
-        const id = Number(entry?.mal_id);
-        if (!id || seen.has(String(id))) continue;
-        seen.add(String(id));
-        out.push({ mal_id: id, relation: label, type: entry?.type || '', name: entry?.name || '' });
-      }
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
 // Resolve a single MAL id to a full card (poster, format, year…) via Kitsu.
 async function getKitsuCardByMalId(malId) {
   const key = `kitsu_card_${malId}`;
@@ -1149,10 +910,9 @@ export async function getAnimeInfo(animeId) {
       info.rank = an.attributes.ratingRank || null;
       info.popularity_rank = an.attributes.popularityRank || null;
 
-      const [catAndSim, franchise, malRelations, logo] = await Promise.all([
+      const [catAndSim, franchise, logo] = await Promise.all([
         fetchKitsuCategoriesAndSimilar(an.id, malId).catch(() => ({ genres: [], similar: [] })),
         fetchKitsuFranchise(an, malId).catch(() => []),
-        fetchJikanRelations(malId).catch(() => []),
         getAnimeLogo(anilistId || malId).catch(() => null)
       ]);
 
@@ -1160,7 +920,7 @@ export async function getAnimeInfo(animeId) {
       if (logo) info.clear_logo = logo;
 
       const selfStart = String(an.attributes.startDate || '');
-      info.relations = await buildRelations({ malId, selfStart, franchise, malRelations });
+      info.relations = await buildRelations({ malId, selfStart, franchise });
 
       const tvSibs = franchise.filter(
         (c) => ['tv', 'ona'].includes(String(c.format || '').toLowerCase()) &&
@@ -1412,21 +1172,42 @@ export async function getRandomAnime() {
 
 // ───────── Stream Providers & Resolution ─────────
 export const STREAM_SERVERS = [
-  { id: 'bee', name: 'Bee', tip: 'Native HLS · Soft Sub · Skips', default: true },
-  { id: 'cloud', name: 'Cloud', tip: 'Soft Sub · Multi · No Ads', default: false },
-  { id: 'adp', name: 'ADP', tip: 'Multi Quality · Multi Server', default: false },
-  { id: 'mega', name: 'Mega', tip: 'Soft Sub · Multi Quality', default: false },
-  { id: 'zoro', name: 'Zoro', tip: 'Fast · Auto-next · DL', default: false },
-  { id: 'animegg', name: 'GG', tip: 'Direct MP4 · Multi Quality', default: false }
+  { id: 'bee', name: 'Bee', tip: 'Native HLS · Soft subs · Skip markers', default: true },
+  { id: 'kissa', name: 'Kissa', tip: 'Native HLS / MP4 · Soft subs', default: false },
+  { id: 'animegg', name: 'GG', tip: 'Native MP4 · Multi quality', default: false },
+  { id: 'mega', name: 'Mega', tip: 'Embed · Soft subs · Multi quality', default: false },
+  { id: 'zoro', name: 'Zoro', tip: 'Embed · Auto-next · Downloads', default: false }
 ];
 
 export function getServers() {
   return STREAM_SERVERS.slice();
 }
 
+/** Resolve one of the API mirrors that still serves the old provider routes. */
+async function providerJson(path, timeout = 8500) {
+  for (const base of ['https://api.b-anime.site', 'https://api.animetsu.site']) {
+    try {
+      const res = await resilientFetch(`${base}${path}`, {}, timeout);
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data && !data.error) return { data, base };
+    } catch {}
+  }
+  return null;
+}
+
+function proxyOn(base, url) {
+  if (!url) return '';
+  let target = String(url).replace(/^http:\/\/ad-anivexa-api/i, 'https://ad-anivexa-api');
+  if (target.startsWith('/')) return `${base}${target}`;
+  if (target.includes('/proxy?url=')) return target;
+  return `${base}/proxy?url=${encodeURIComponent(target)}&ref=${encodeURIComponent('https://www.animegg.org/')}`;
+}
+
 export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'bee', options = {}) {
   const track = lang === 'dub' ? 'dub' : 'sub';
   const srv = String(serverId || 'bee').toLowerCase();
+  const m3u8 = (url) => (String(url).includes('.m3u8') ? url : `${url}${String(url).includes('?') ? '&' : '?'}ext=.m3u8`);
 
   if (srv === 'bee') {
     const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
@@ -1451,7 +1232,7 @@ export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'be
             ok: true,
             server: 'bee',
             mode: 'hls',
-            url: data.streamUrl.includes('.m3u8') ? data.streamUrl : `${data.streamUrl}&ext=.m3u8`,
+            url: m3u8(data.streamUrl),
             subtitles,
             skips,
             referer: 'https://beta.zanora.xyz/'
@@ -1462,102 +1243,64 @@ export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'be
     return { ok: false, server: 'bee', error: `No ${track.toUpperCase()} stream found on Bee` };
   }
 
-  if (srv === 'cloud') {
+  if (srv === 'kissa') {
     const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
-    const flixUrl = `https://reanime.to/api/flix/${encodeURIComponent(aniId)}/${epNum}`;
-    let data = null;
-
-    try {
-      const r1 = await resilientFetch(`https://anivexa-proxy.apiplay.workers.dev/?url=${encodeURIComponent(flixUrl)}`, {}, 8000);
-      if (r1.ok) data = await r1.json();
-    } catch {}
-    if (!data?.servers?.length) {
-      try {
-        const r2 = await resilientFetch(flixUrl, {}, 7000);
-        if (r2.ok) data = await r2.json();
-      } catch {}
-    }
-
-    if (Array.isArray(data?.servers) && data.servers.length) {
-      const servers = data.servers;
-      const hasDub = servers.some((s) => String(s.dataType || '').toLowerCase() === 'dub');
-      if (track === 'dub' && !hasDub) {
-        return { ok: false, server: 'cloud', error: 'DUB is not available for this episode on Cloud.' };
-      }
-      const hd1 = servers.find((s) => String(s.dataType || '').toLowerCase() === track && String(s.serverName || '').includes('1'));
-      const target = hd1
-        || servers.find((s) => String(s.dataType || '').toLowerCase() === track)
-        || (track === 'sub' ? servers[0] : null);
-
-      if (target?.dataLink) {
-        const u = new URL(target.dataLink);
-        if (!u.searchParams.has('v')) u.searchParams.set('v', '1');
-        u.searchParams.set('autoPlay', options.autoplay !== false ? 'true' : 'false');
-        u.searchParams.set('autoplay', options.autoplay !== false ? 'true' : 'false');
-        u.searchParams.set('skI', options.autoskip_intro ? 'true' : 'false');
-        u.searchParams.set('skO', options.autoskip_outro ? 'true' : 'false');
-        if (options.startAt && options.startAt > 5) {
-          u.searchParams.set('start_at', String(Math.round(options.startAt)));
-        }
+    const found = await providerJson(`/watch/mkissa/${encodeURIComponent(aniId)}/${track}/mkissa-${epNum}`);
+    if (found) {
+      const { data, base } = found;
+      const sources = Array.isArray(data.sources) ? data.sources : [];
+      const direct = sources.find((s) => s.extractedUrl)
+        || (data.proxied_stream_url ? { extractedUrl: data.proxied_stream_url } : null)
+        || (data.stream_url ? { extractedUrl: data.stream_url } : null);
+      if (direct?.extractedUrl) {
+        let streamUrl = String(direct.extractedUrl);
+        if (streamUrl.startsWith('/')) streamUrl = `${base}${streamUrl}`;
+        const isHls = direct.extractedType === 'hls' || streamUrl.includes('.m3u8');
         return {
           ok: true,
-          server: 'cloud',
-          mode: 'iframe',
-          url: u.toString(),
-          referer: 'https://reanime.to/'
+          server: 'kissa',
+          mode: isHls ? 'hls' : 'mp4',
+          url: isHls ? m3u8(streamUrl) : streamUrl,
+          subtitles: [],
+          skips: (data.intro || data.outro) ? { intro: data.intro || null, outro: data.outro || null } : null,
+          referer: direct.headers?.Referer || 'https://mkissa.to/'
         };
       }
+      const embed = sources.find((s) => s.url)?.url;
+      if (embed) {
+        return { ok: true, server: 'kissa', mode: 'iframe', url: embed, referer: 'https://mkissa.to/' };
+      }
     }
-    return { ok: false, server: 'cloud', error: `No ${track.toUpperCase()} stream found on Cloud` };
+    return { ok: false, server: 'kissa', error: `No ${track.toUpperCase()} stream found on Kissa` };
   }
 
   if (srv === 'animegg') {
     const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
-    try {
-      const res = await resilientFetch(`https://api.b-anime.site/watch/animegg/${encodeURIComponent(aniId)}/${track}/animegg-${epNum}`, {}, 8500);
-      if (res.ok) {
-        const data = await res.json();
-        if (!data?.error) {
-          const proxyWorker = (u) => {
-            if (!u) return '';
-            if (u.startsWith('/')) return 'https://api.b-anime.site' + u;
-            if (u.includes('api.b-anime.site/proxy')) return u;
-            return 'https://api.b-anime.site/proxy?url=' + encodeURIComponent(u) + '&ref=' + encodeURIComponent('https://www.animegg.org/');
-          };
-          let rawStream = data.proxied_stream_url || data.stream_url || (data.streams || []).find((s) => s.type === 'mp4' && s.url)?.url;
-          if (rawStream) {
-            if (rawStream.startsWith('http://ad-anivexa-api')) rawStream = rawStream.replace(/^http:\/\//i, 'https://');
-            const sources = (data.streams || [])
-              .filter((s) => s.type === 'mp4' && s.url)
-              .map((s) => ({
-                url: proxyWorker((s.proxied_url || s.url).replace(/^http:\/\/ad-anivexa-api/i, 'https://ad-anivexa-api')),
-                quality: s.quality || '1080p'
-              }));
-            return {
-              ok: true,
-              server: 'animegg',
-              mode: 'mp4',
-              url: proxyWorker(rawStream),
-              sources,
-              subtitles: [],
-              skips: null
-            };
-          }
-        }
+    const found = await providerJson(`/watch/animegg/${encodeURIComponent(aniId)}/${track}/animegg-${epNum}`);
+    if (found) {
+      const { data, base } = found;
+      const rawStream = data.proxied_stream_url
+        || data.stream_url
+        || (Array.isArray(data.streams) ? data.streams.find((s) => s.type === 'mp4' && s.url)?.url : '');
+      if (rawStream) {
+        const sources = (data.streams || [])
+          .filter((s) => s.type === 'mp4' && s.url)
+          .map((s) => ({
+            url: proxyOn(base, s.proxied_url || s.url),
+            quality: s.quality || '1080p'
+          }));
+        return {
+          ok: true,
+          server: 'animegg',
+          mode: 'mp4',
+          url: proxyOn(base, rawStream),
+          sources,
+          subtitles: [],
+          skips: null
+        };
       }
-    } catch {}
+    }
     return { ok: false, server: 'animegg', error: `No ${track.toUpperCase()} stream found on GG` };
-  }
-
-  if (srv === 'adp') {
-    const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
-    const hasPrev = Number(epNum) > 1 ? 1 : 0;
-    return {
-      ok: true,
-      server: 'adp',
-      mode: 'iframe',
-      url: `https://aniembed.se/e/${encodeURIComponent(aniId)}/${epNum}?lang=${track}&autoplay=${options.autoplay !== false ? 1 : 0}&hasPrev=${hasPrev}&hasNext=1`
-    };
   }
 
   if (srv === 'mega') {
@@ -1723,26 +1466,6 @@ function mapThreadRow(r, replyCounts = {}) {
   };
 }
 
-export async function getRecentThreads() {
-  const cacheKey = 'b-anime_cache_recent_threads';
-  const cached = getCached(cacheKey, 'session');
-  if (Array.isArray(cached) && cached.length) return cached;
-
-  try {
-    const res = await rawFetch(
-      `${SUPABASE_URL}/rest/v1/threads?parent_id=is.null&select=*,user:users(*)&order=created_at.desc&limit=12`,
-      { headers: sbHeaders, signal: AbortSignal.timeout(5000) }
-    );
-    if (!res.ok) return [];
-    const rows = await res.json();
-    const mapped = (rows || []).map((r) => mapThreadRow(r));
-    setCached(cacheKey, mapped, 60 * 1000, 'session');
-    return mapped;
-  } catch {
-    return [];
-  }
-}
-
 export async function getEpisodeThreads(animeId, epNum) {
   try {
     const res = await rawFetch(
@@ -1889,7 +1612,6 @@ export async function searchGifs(query = '') {
 // Expose global reference for debugging/console inspection
 window.BAnimeEngine = {
   getHome,
-  getRecent,
   searchAnime,
   getAnimeInfo,
   getAnimeEpisodes,
@@ -1898,7 +1620,5 @@ window.BAnimeEngine = {
   getServers,
   resolveStream,
   getDownloadLinks,
-  hydrateRatings,
-  getCachedRating,
   clearEngineCache
 };

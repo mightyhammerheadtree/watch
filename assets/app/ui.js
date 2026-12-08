@@ -2,16 +2,8 @@
  * b-anime — m3svelte.js Component Mounting Toolkit, Reusable Cards & Dialogs
  */
 import * as M3 from '../m3svelte.js';
-import { ICONS, svgIcon } from './icons.js';
-import {
-  MATURITY_LEVELS,
-  getTitle,
-  getHistoryEntry,
-  getSettings,
-  updateSettings
-} from './state.js';
-import { href, navigate, refreshRoute } from './router.js';
-import { cloverSvg } from './theme.js';
+import { getTitle, getHistoryEntry } from './state.js';
+import { href, navigate } from './router.js';
 
 export { M3 };
 
@@ -23,14 +15,9 @@ const {
   FAB,
   Card,
   Chip,
-  ChipChooser,
-  ConnectedButtons,
   Dialog,
   Divider,
-  Icon,
   LinearProgress,
-  ListItem,
-  LoadingIndicator,
   SelectOutlined,
   Slider,
   Snackbar,
@@ -42,7 +29,7 @@ const {
   snackbar
 } = M3;
 
-export { Card, ChipChooser, ConnectedButtons, Icon, ListItem, Divider };
+export { Card, Divider };
 
 export function escapeHtml(str) {
   return String(str ?? '')
@@ -86,16 +73,6 @@ export function textSnippet(label) {
   return rawSnippet(`<span>${escapeHtml(label)}</span>`);
 }
 
-export function iconOnlySnippet(icon, size = 20) {
-  return rawSnippet(svgIcon(icon, size));
-}
-
-export function iconTextSnippet(icon, label, size = 18) {
-  return rawSnippet(
-    `<span class="b-btn-inner">${svgIcon(icon, size)}<span>${escapeHtml(label)}</span></span>`
-  );
-}
-
 /**
  * Snippet whose `setup(el)` mounts child m3svelte components inside a
  * `display:contents` container and automatically unmounts them on teardown.
@@ -130,25 +107,18 @@ export function createScope() {
     onCleanup(fn) {
       if (typeof fn === 'function') cleanups.push(fn);
     },
-    button(target, { label = '', icon = null, variant = 'filled', size = 's', square = false, href: linkHref, onclick, title, disabled = false, className = '' } = {}) {
-      const iconOnly = Boolean(icon && !label);
-      const children = iconOnly
-        ? iconOnlySnippet(icon, size === 'xs' ? 18 : size === 'm' ? 22 : 20)
-        : icon
-          ? iconTextSnippet(icon, label, size === 'm' ? 20 : 18)
-          : textSnippet(label);
-
+    button(target, { label = '', variant = 'filled', size = 's', square = false, href: linkHref, onclick, title, disabled = false, className = '' } = {}) {
       const props = {
         variant,
         size,
         square,
-        iconType: iconOnly ? 'full' : (icon ? 'left' : 'none'),
-        children
+        iconType: 'none',
+        children: textSnippet(label)
       };
       if (linkHref) props.href = linkHref;
       if (onclick) props.onclick = onclick;
       if (title) props.title = title;
-      if (title && iconOnly) props['aria-label'] = title;
+      if (title) props['aria-label'] = title;
       if (disabled) props.disabled = true;
 
       const el = this.mount(Button, target, props);
@@ -158,22 +128,20 @@ export function createScope() {
       }
       return el;
     },
-    fab(target, { icon, text = '', color = 'primary', size = 'normal', elevation = 'normal', onclick, title } = {}) {
-      const props = { color, size, elevation, icon };
+    fab(target, { text = '', color = 'primary', size = 'normal', elevation = 'normal', onclick, title } = {}) {
+      const props = { color, size, elevation };
       if (text) props.text = text;
       if (onclick) props.onclick = onclick;
       if (title) props.title = title;
       return this.mount(FAB, target, props);
     },
-    chip(target, { label, variant = 'input', icon = null, trailingIcon = null, selected = false, elevated = false, onclick, title } = {}) {
+    chip(target, { label, variant = 'input', selected = false, elevated = false, onclick, title } = {}) {
       const props = {
         variant,
         selected,
         elevated,
         children: textSnippet(label)
       };
-      if (icon) props.icon = icon;
-      if (trailingIcon) props.trailingIcon = trailingIcon;
       if (onclick) props.onclick = onclick;
       if (title) props.title = title;
       return this.mount(Chip, target, props);
@@ -194,12 +162,10 @@ export function createScope() {
         onchange: (e) => onchange?.(e.target.value, e)
       });
     },
-    textField(target, { label = '', value = '', leadingIcon = null, trailing = null, enter = null, oninput = null, type = 'text', multiline = false, placeholder } = {}) {
+    textField(target, { label = '', value = '', enter = null, oninput = null, type = 'text', multiline = false, placeholder } = {}) {
       const Comp = multiline ? TextFieldOutlinedMultiline : TextFieldOutlined;
       const props = { label, value };
       if (!multiline) props.type = type;
-      if (leadingIcon) props.leadingIcon = leadingIcon;
-      if (trailing) props.trailing = trailing;
       if (enter) props.enter = enter;
       if (oninput) props.oninput = (e) => oninput(e.target.value, e);
       if (placeholder) props['aria-label'] = placeholder;
@@ -223,7 +189,9 @@ export function createScope() {
       });
     },
     loader(target, size = 48, container = true) {
-      return this.mount(LoadingIndicator, target, { size, container });
+      if (destroyed || !target) return null;
+      target.innerHTML = `<span class="b-css-loader${container ? ' is-block' : ''}" style="--loader-size:${Number(size) || 48}px" role="status" aria-label="Loading"></span>`;
+      return null;
     },
     divider(target, inset = false) {
       return this.mount(Divider, target, { inset });
@@ -294,6 +262,7 @@ function itemSubtitle(item, opts) {
   else if (item?.status === 'NOT_YET_RELEASED') bits.push('Upcoming');
   if (!kind && item?.format) bits.push(item.format);
   if (item?.runtime && !kind) bits.push(`${item.runtime}m`);
+  if (item?.rating_tv) bits.push(item.rating_tv);
   return bits.filter(Boolean).join(' · ');
 }
 
@@ -482,10 +451,9 @@ export function mountM3Tabs(target, scope, items, activeValue, onChange) {
   };
 }
 
-export function createEmptyState(container, { icon = null, title = '', body = '', actionLabel = '', onAction = null, actionHref = '' } = {}, scope) {
+export function createEmptyState(container, { title = '', body = '', actionLabel = '', onAction = null, actionHref = '' } = {}, scope) {
   container.innerHTML = `
     <div class="z-empty">
-      ${icon ? `<span class="z-empty-icon">${svgIcon(icon, 22)}</span>` : ''}
       <h2>${escapeHtml(title)}</h2>
       ${body ? `<p>${escapeHtml(body)}</p>` : ''}
       <span class="z-empty-action"></span>
@@ -499,33 +467,6 @@ export function createEmptyState(container, { icon = null, title = '', body = ''
   return container;
 }
 
-
-export function createInfoRow(container, scope, { icon = null, headline = '', supporting = '', trailing = '', href: linkHref = '', onclick = null }) {
-  const host = document.createElement('div');
-  host.className = 'z-info-row';
-  container.appendChild(host);
-  const props = {
-    headline,
-    supporting,
-    lines: supporting ? 2 : 1,
-    leading: icon ? rawSnippet(svgIcon(icon, 22)) : undefined
-  };
-  if (trailing) props.trailing = trailing;
-  if (linkHref) props.href = linkHref;
-  if (onclick) props.onclick = onclick;
-  scope.mount(ListItem, host, props);
-  return host;
-}
-
-export function createLoaderBlock(container, label = 'Loading…', size = 36) {
-  container.innerHTML = `
-    <div class="z-loading-block">
-      <span class="z-loading-mark">${cloverSvg(30)}</span>
-      <p>${escapeHtml(label)}</p>
-    </div>
-  `;
-  return container;
-}
 
 /** Mount a component and tag its rendered root, keeping M3's own classes. */
 export function mountWithClass(scope, Comp, target, props = {}, className = '') {
@@ -582,44 +523,4 @@ export function openM3Dialog({ headline, icon = null, renderBody, renderButtons,
   });
 
   return closeDialog;
-}
-
-// ───────── Maturity Rating Picker Dialog ─────────
-export function openMaturityDialog(onChanged) {
-  const current = getSettings().maturity_rating;
-
-  openM3Dialog({
-    headline: 'Maturity Rating',
-    icon: ICONS.shield,
-    renderBody: (bodyEl, scope, close) => {
-      bodyEl.innerHTML = `
-        <p class="b-muted" style="margin:0 0 1rem">
-          Only show titles rated at or below this level. Titles above it are hidden from shelves, search, and schedules.
-        </p>
-        <div class="b-mat-options" id="mat-options"></div>
-      `;
-      // Plain wrapping buttons — ConnectedButtons forces a single
-      // overflow:hidden row that clips the long "All Ratings" label.
-      const row = bodyEl.querySelector('#mat-options');
-      MATURITY_LEVELS.forEach((lvl) => {
-        const sp = document.createElement('span');
-        row.appendChild(sp);
-        scope.button(sp, {
-          label: lvl.label,
-          variant: current === lvl.value ? 'filled' : 'tonal',
-          size: 's',
-          onclick: () => {
-            updateSettings({ maturity_rating: lvl.value });
-            toast(`Maturity filter set to ${lvl.label}`);
-            onChanged?.();
-            close();
-            refreshRoute();
-          }
-        });
-      });
-    },
-    renderButtons: (btnEl, scope, close) => {
-      scope.button(btnEl, { label: 'Close', variant: 'text', onclick: close });
-    }
-  });
 }

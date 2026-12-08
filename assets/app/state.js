@@ -5,28 +5,16 @@
 const KEYS = {
   settings: 'zoobra_settings',
   history: 'zoobra_watch_history',
-  list: 'zoobra_mylist',
   movieHistory: 'zoobra_movie_history',
   onboarded: 'zoobra_onboarded'
 };
-
-// `value` is the highest rating level a visitor allows. Adult (18+) titles
-// are excluded from the catalogue entirely, so the list stops at TV-MA/R.
-export const MATURITY_LEVELS = [
-  { value: 'all', label: 'All Ratings', short: 'All' },
-  { value: '17', label: 'TV-MA / R', short: 'TV-MA' },
-  { value: '13', label: 'TV-14 / PG-13', short: 'TV-14' },
-  { value: '7', label: 'TV-Y7 / PG', short: 'TV-Y7' }
-];
 
 const DEFAULT_SETTINGS = {
   mode: 'anime',         // 'anime' | 'cinema'
   layout: 'auto',        // 'auto' | 'desktop' | 'mobile'
   title_lang: 'english', // 'english' | 'romaji' | 'native'
   source_type: 'sub',    // 'sub' | 'dub'
-  default_server: 'bee', // 'bee' | 'cloud' | 'adp' | 'mega' | 'zoro' | 'animegg'
-  maturity_rating: '17', // 'all' | '18' | '17' | '13' — max allowed maturity level
-  wisp_enabled: true,    // Wisp WebSocket fallback tunnel on/off
+  default_server: 'bee', // see STREAM_SERVERS
   autoplay: true,
   autoplay_next: true,
   autoskip_intro: false,
@@ -97,8 +85,8 @@ let currentSettings = (() => {
   // Drop legacy theme/density keys if present in migrated settings
   delete merged.theme;
   delete merged.density;
-  if (!MATURITY_LEVELS.some((l) => l.value === merged.maturity_rating)) {
-    merged.maturity_rating = DEFAULT_SETTINGS.maturity_rating;
+  if (!['bee', 'kissa', 'animegg', 'mega', 'zoro'].includes(merged.default_server)) {
+    merged.default_server = 'bee';
   }
   // Calm-by-default migration: earlier builds switched the blurred ambient
   // glow on for everyone. Turn it off once; people can re-enable it.
@@ -199,45 +187,6 @@ export function replayOnboarding() {
   try { localStorage.removeItem(KEYS.onboarded); } catch {}
 }
 
-// ───────── My List (shared across anime + cinema) ─────────
-export function getMyList() {
-  const list = readJson(KEYS.list, []);
-  return Array.isArray(list) ? list.filter((x) => x && x.id) : [];
-}
-
-export function isInMyList(kind, id) {
-  return getMyList().some((x) => String(x.id) === String(id) && (x.kind || 'anime') === kind);
-}
-
-export function toggleMyList(entry) {
-  const kind = entry?.kind || 'anime';
-  const id = String(entry?.id || '');
-  if (!id) return false;
-  const list = getMyList();
-  const idx = list.findIndex((x) => String(x.id) === id && (x.kind || 'anime') === kind);
-  let added;
-  if (idx >= 0) {
-    list.splice(idx, 1);
-    added = false;
-  } else {
-    list.unshift({
-      kind,
-      id,
-      title: entry.title || '',
-      poster: entry.poster || '',
-      banner: entry.banner || '',
-      year: entry.year || '',
-      format: entry.format || '',
-      score: entry.score || entry.average_score || 0,
-      added: Date.now()
-    });
-    added = true;
-  }
-  writeJson(KEYS.list, list.slice(0, 240));
-  emit('mylist', list);
-  return added;
-}
-
 // ───────── Recently opened cinema titles ─────────
 export function getMovieHistory() {
   const list = readJson(KEYS.movieHistory, []);
@@ -279,8 +228,8 @@ export function getAltTitle(anime) {
 
 // ───────── Maturity Ratings ─────────
 // Levels: 0 = TV-Y/G · 7 = TV-Y7/PG · 13 = TV-14/PG-13 · 17 = TV-MA/R · 18 = TV-MA/NC-17
-// `rating_level`/`rating_tv` come from Jikan (accurate TV/MPAA ratings);
-// Kitsu ageRating/ageRatingGuide is the fallback when Jikan data is absent.
+// `rating_level`/`rating_tv` are display-only labels derived from the source
+// catalogue metadata; nothing is hidden or gated by them.
 export function getMaturityLevel(anime) {
   if (anime && typeof anime.rating_level === 'number') return anime.rating_level;
   const guide = String(anime?.age_rating_guide || '');
@@ -311,23 +260,16 @@ const TV_LABELS = { 7: 'TV-Y7', 13: 'TV-14', 17: 'TV-MA', 18: 'TV-MA' };
 const MOVIE_LABELS = { 7: 'PG', 13: 'PG-13', 17: 'R', 18: 'NC-17' };
 
 export function maturityLabel(anime) {
-  const level = getMaturityLevel(anime);
-  if (level <= 0) return '';
   if (anime?.rating_tv) return anime.rating_tv;
+  const level = getMaturityLevel(anime);
+  if (!level && !anime?.age_rating_guide && !anime?.age_rating) return '';
   const isMovie = String(anime?.format || '').toUpperCase() === 'MOVIE';
   return (isMovie ? MOVIE_LABELS : TV_LABELS)[level] || '';
 }
 
-export function isAllowedByMaturity(anime) {
-  const max = currentSettings.maturity_rating;
-  if (max === 'all') return true;
-  return getMaturityLevel(anime) <= Number(max);
-}
-
-export function filterByMaturity(list) {
-  if (!Array.isArray(list)) return [];
-  if (currentSettings.maturity_rating === 'all') return list;
-  return list.filter((a) => isAllowedByMaturity(a));
+/** Cinema rows and anime shelves share one list shape. */
+export function asList(list) {
+  return Array.isArray(list) ? list : [];
 }
 
 // ───────── Watch History ─────────

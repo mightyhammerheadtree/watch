@@ -1,7 +1,6 @@
 /**
  * b-anime — Material 3 Video Player (Native HLS/MP4 + Embed Iframe Controller)
  */
-import { ICONS, svgIcon } from './icons.js';
 import { createScope, escapeHtml, formatDuration, toast } from './ui.js';
 import { getSettings, saveWatchProgress } from './state.js';
 
@@ -84,16 +83,14 @@ export function mountPlayer(container, {
   if (!stream || !stream.ok || !stream.url) {
     container.innerHTML = `
       <div class="b-player-empty">
-        <div class="b-player-empty-icon">${svgIcon(ICONS.warning, 36)}</div>
         <h3>${escapeHtml(stream?.error || 'Stream unavailable on this server')}</h3>
-        <p class="b-muted">Try switching to another server (Cloud, ADP, Mega, or Zoro) or toggling SUB / DUB below.</p>
+        <p class="b-muted">Try another server, or toggle SUB / DUB below.</p>
         <div id="b-player-fallback-btn" style="margin-top:0.75rem"></div>
       </div>
     `;
     if (onStreamError) {
       scope.button(container.querySelector('#b-player-fallback-btn'), {
-        label: 'Try Next Server Automatically',
-        icon: ICONS.sync,
+        label: 'Try next server',
         variant: 'filled',
         onclick: () => onStreamError()
       });
@@ -112,12 +109,11 @@ export function mountPlayer(container, {
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'origin';
 
+    // Every third-party player runs sandboxed: scripts and playback keep
+    // working, but the embed cannot open popups, top-level navigations or
+    // install anything behind the user's back.
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
     const lowerUrl = stream.url.toLowerCase();
-    if (lowerUrl.includes('vidhawk') || lowerUrl.includes('tryembed')) {
-      iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
-    } else if (lowerUrl.includes('anixo')) {
-      iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation allow-popups');
-    }
 
     iframe.src = stream.url;
     wrap.appendChild(iframe);
@@ -221,7 +217,7 @@ export function mountPlayer(container, {
 
   root.innerHTML = `
     <video class="b-video-el" playsinline crossorigin="anonymous" preload="metadata" ${poster ? `poster="${escapeHtml(poster)}"` : ''}></video>
-    <div class="b-video-spinner" id="b-vid-spinner"></div>
+    <div class="b-video-spinner" id="b-vid-spinner"><span class="b-css-loader" style="--loader-size:40px" role="status" aria-label="Loading video"></span></div>
 
     <div class="b-skip-float" id="b-skip-float" hidden></div>
 
@@ -239,11 +235,11 @@ export function mountPlayer(container, {
 
       <div class="b-controls-bar">
         <div class="b-controls-left">
-          <button type="button" class="b-ctl-btn" id="b-ctl-play" aria-label="Play or Pause">${svgIcon(ICONS.play, 24)}</button>
-          <button type="button" class="b-ctl-btn" id="b-ctl-rw" title="Back 10s">${svgIcon(ICONS.replay10, 20)}</button>
-          <button type="button" class="b-ctl-btn" id="b-ctl-ff" title="Forward 10s">${svgIcon(ICONS.forward10, 20)}</button>
+          <button type="button" class="b-ctl-btn" id="b-ctl-play" aria-label="Play or pause">Play</button>
+          <button type="button" class="b-ctl-btn" id="b-ctl-rw" title="Back 10 seconds">−10s</button>
+          <button type="button" class="b-ctl-btn" id="b-ctl-ff" title="Forward 10 seconds">+10s</button>
           <div class="b-vol-group">
-            <button type="button" class="b-ctl-btn" id="b-ctl-mute" aria-label="Mute">${svgIcon(ICONS.volumeUp, 20)}</button>
+            <button type="button" class="b-ctl-btn" id="b-ctl-mute" aria-label="Mute">Mute</button>
             <input type="range" class="b-vol-slider" id="b-ctl-vol" min="0" max="1" step="0.02" value="1" aria-label="Volume" />
           </div>
           <span class="b-time-label" id="b-time-label">0:00 / 0:00</span>
@@ -267,8 +263,8 @@ export function mountPlayer(container, {
             <option value="1.5">1.5×</option>
             <option value="2">2×</option>
           </select>
-          <button type="button" class="b-ctl-btn" id="b-ctl-pip" title="Picture in Picture">${svgIcon(ICONS.pip, 20)}</button>
-          <button type="button" class="b-ctl-btn" id="b-ctl-fs" title="Fullscreen">${svgIcon(ICONS.fullscreen, 22)}</button>
+          <button type="button" class="b-ctl-btn" id="b-ctl-pip" title="Picture in picture">PiP</button>
+          <button type="button" class="b-ctl-btn" id="b-ctl-fs" title="Fullscreen">Full</button>
         </div>
       </div>
     </div>
@@ -278,7 +274,6 @@ export function mountPlayer(container, {
 
   const video = root.querySelector('video');
   const spinnerSlot = root.querySelector('#b-vid-spinner');
-  scope.loader(spinnerSlot, 44, true);
 
   // Add subtitle <track> elements
   subtitles.forEach((s, i) => {
@@ -340,11 +335,11 @@ export function mountPlayer(container, {
   ffBtn.addEventListener('click', () => { video.currentTime = Math.min(video.duration || 99999, video.currentTime + 10); });
 
   video.addEventListener('play', () => {
-    playBtn.innerHTML = svgIcon(ICONS.pause, 24);
+    playBtn.textContent = 'Pause';
     bumpHud();
   });
   video.addEventListener('pause', () => {
-    playBtn.innerHTML = svgIcon(ICONS.play, 24);
+    playBtn.textContent = 'Play';
     root.classList.add('is-ui-visible');
   });
   video.addEventListener('waiting', () => { spinnerSlot.hidden = false; });
@@ -353,12 +348,15 @@ export function mountPlayer(container, {
 
   muteBtn.addEventListener('click', () => {
     video.muted = !video.muted;
-    muteBtn.innerHTML = svgIcon(video.muted || video.volume === 0 ? ICONS.volumeOff : ICONS.volumeUp, 20);
+    const muted = video.muted || video.volume === 0;
+    muteBtn.textContent = muted ? 'Sound' : 'Mute';
+    muteBtn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
   });
   volInput.addEventListener('input', () => {
     video.volume = Number(volInput.value);
     video.muted = video.volume === 0;
-    muteBtn.innerHTML = svgIcon(video.muted ? ICONS.volumeOff : ICONS.volumeUp, 20);
+    muteBtn.textContent = video.muted ? 'Sound' : 'Mute';
+    muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
   });
 
   speedSelect.addEventListener('change', () => {
@@ -390,7 +388,7 @@ export function mountPlayer(container, {
   fsBtn.addEventListener('click', toggleFs);
 
   const onFsChange = () => {
-    fsBtn.innerHTML = svgIcon(document.fullscreenElement ? ICONS.fullscreenExit : ICONS.fullscreen, 22);
+    fsBtn.textContent = document.fullscreenElement ? 'Exit' : 'Full';
   };
   document.addEventListener('fullscreenchange', onFsChange);
 
@@ -428,7 +426,6 @@ export function mountPlayer(container, {
     skipBtnScope = createScope();
     skipBtnScope.button(skipFloat, {
       label,
-      icon: ICONS.skipNext,
       variant: 'filled',
       size: 's',
       onclick: () => {

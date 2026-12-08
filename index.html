@@ -1,25 +1,25 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="anime" data-layout="desktop">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>b-anime — watch anime</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>zoobra — anime, movies & TV</title>
     <meta
       name="description"
-      content="Stream subbed and dubbed anime in HD on b-anime — fast, clean, ad-free Material 3 streaming with multi-server playback."
+      content="zoobra is one streaming app for anime, movies and TV shows — Material 3 interface, HD playback, simulcast schedule and a personal list."
     />
-    <meta name="keywords" content="b-anime, anime streaming, watch anime, subbed anime, dubbed anime, simulcast schedule" />
+    <meta name="keywords" content="zoobra, anime streaming, watch anime, movies, tv shows, simulcast schedule" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
 
     <!-- Open Graph / Social -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="b-anime" />
-    <meta property="og:title" content="b-anime — watch anime" />
-    <meta property="og:description" content="Fast, clean Material 3 anime streaming with multi-server playback and schedule." />
+    <meta property="og:site_name" content="zoobra" />
+    <meta property="og:title" content="zoobra — anime, movies & TV" />
+    <meta property="og:description" content="One streaming app for anime, movies and TV shows." />
     <meta property="og:image" content="./android-chrome-512x512.png" />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="b-anime — watch anime" />
+    <meta name="twitter:title" content="zoobra — anime, movies & TV" />
 
     <!-- Icons & Manifest -->
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
@@ -32,66 +32,63 @@
     <link rel="preconnect" href="https://media.kitsu.app" crossorigin />
     <link rel="preconnect" href="https://api.ani.zip" crossorigin />
     <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
+    <link rel="preconnect" href="https://api.themoviedb.org" crossorigin />
     <link rel="dns-prefetch" href="https://api.jikan.moe" />
     <link rel="dns-prefetch" href="https://sdiudutweiotvhwpmyis.supabase.co" />
 
-    <!-- Styles & Module Preloads -->
-    <link rel="stylesheet" href="./assets/app/styles.css?v=20261229" />
+    <!-- Styles, fonts & module preloads -->
+    <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/manrope-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/nunito-sans-latin.woff2" crossorigin />
+    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129b" />
     <link rel="modulepreload" href="./assets/m3svelte.js" />
     <link rel="modulepreload" href="./assets/app/main.js" />
   </head>
-  <body>
+  <body data-mode="anime">
     <!-- Instant Boot Splash -->
     <div id="b-anime-boot" aria-hidden="true">
       <div class="b-boot-inner">
-        <img src="./favicon.svg" alt="" width="48" height="48" />
-        <span>b-anime</span>
+        <img src="./favicon.svg" alt="" width="52" height="52" />
+        <span>zoobra</span>
       </div>
     </div>
 
-    <!-- Desktop Top App Bar: brand · primary nav · search · actions -->
-    <header class="b-topbar">
-      <a href="./" class="b-brand" id="top-brand-link" aria-label="b-anime home">
-        <img src="./favicon.svg" alt="" width="28" height="28" />
-        <span>b-<span class="b-brand-accent">anime</span></span>
-      </a>
+    <!-- Top App Bar: brand · mode switch · nav · search · actions -->
+    <header class="z-header" id="z-header">
+      <div class="z-header-inner">
+        <a href="./" class="z-brand" id="top-brand-link" aria-label="zoobra home">
+          <span class="z-brand-mark" id="brand-mark"></span>
+          <span class="z-brand-name">zoobra</span>
+        </a>
 
-      <nav class="b-topnav" id="top-nav" aria-label="Primary"></nav>
+        <div class="z-mode-switch" id="mode-switch" role="group" aria-label="Switch between anime and movies"></div>
 
-      <div class="b-top-search-wrap" id="top-search-wrap">
-        <div class="b-top-search-pill">
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5A6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5S14 7.01 14 9.5S11.99 14 9.5 14"/>
-          </svg>
-          <input
-            id="top-search-input"
-            type="text"
-            placeholder="Search anime, movies, genres…"
-            autocomplete="off"
-            spellcheck="false"
-            aria-label="Search anime"
-          />
+        <nav class="z-nav" id="top-nav" aria-label="Primary"></nav>
+
+        <div class="z-search" id="top-search-wrap">
+          <div class="z-search-field" id="top-search-field"></div>
+          <div id="top-search-dropdown" class="z-qsearch" hidden></div>
         </div>
-        <div id="top-search-dropdown" class="b-qsearch-dropdown" hidden></div>
-      </div>
 
-      <div class="b-top-actions">
-        <span id="top-notif-slot"></span>
-        <span id="top-maturity-slot"></span>
+        <div class="z-header-actions" id="header-actions"></div>
       </div>
     </header>
 
-    <!-- Desktop view stage -->
-    <div class="b-shell" id="b-anime-shell">
-      <main class="b-shell-main" id="b-anime-view"></main>
-    </div>
+    <!-- View stage -->
+    <main class="z-main" id="b-anime-view" aria-live="polite"></main>
+
+    <!-- Mobile bottom navigation -->
+    <nav class="z-bottom-nav" id="bottom-nav" aria-label="Primary mobile"></nav>
+
+    <!-- First-visit layout chooser, mobile search sheet and dialogs -->
+    <div id="onboarding-host"></div>
+    <div id="mobile-search-host"></div>
 
     <!-- Optional Wisp Network Fallback & Ads Config -->
     <script src="./config/wisp.js"></script>
     <script src="./assets/wisp-net.js"></script>
     <script src="./config/ads.js"></script>
 
-    <!-- b-anime Native ES Module App -->
-    <script type="module" src="./assets/app/main.js?v=20261229"></script>
+    <!-- zoobra Native ES Module App -->
+    <script type="module" src="./assets/app/main.js?v=20261129b"></script>
   </body>
 </html>

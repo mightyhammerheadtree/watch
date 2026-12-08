@@ -1,5 +1,5 @@
 /**
- * b-anime — Client-Side Multi-Source Data, Metadata, Schedule, Community & Stream Engine
+ * zoobra — client-side anime engine: multi-source metadata, schedule, community & streams
  *
  * Sources:
  *  - Metadata, Search, Browse, Franchise & Recommendations: Kitsu JSON:API (CORS-open, key-less)

@@ -1,6 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="128" fill="#000000"/>
-  <rect x="10" y="10" width="492" height="492" rx="120" fill="none" stroke="#2A2A2A" stroke-width="6"/>
-  <path d="M196 158 C196 141 215 131 229 140 L372 232 C386 241 386 271 372 280 L229 372 C215 381 196 371 196 354 Z" fill="#FFFFFF"/>
-  <rect x="150" y="158" width="26" height="196" rx="13" fill="#FFFFFF" opacity="0.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="zoobra">
+  <defs>
+    <radialGradient id="g" cx="34%" cy="26%" r="80%">
+      <stop offset="0" stop-color="#B9FFDF"/>
+      <stop offset="0.55" stop-color="#8CF0C4"/>
+      <stop offset="1" stop-color="#4FD6A0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#04100C"/>
+  <g fill="url(#g)">
+    <circle cx="32" cy="21" r="9.4"/>
+    <circle cx="43" cy="32" r="9.4"/>
+    <circle cx="32" cy="43" r="9.4"/>
+    <circle cx="21" cy="32" r="9.4"/>
+  </g>
+  <circle cx="32" cy="32" r="4" fill="#061310"/>
+  <path d="M32 42c.4 6.6 3 11.4 7.6 14.6" fill="none" stroke="#8CF0C4" stroke-width="3.4" stroke-linecap="round"/>
 </svg>

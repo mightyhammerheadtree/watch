@@ -1,16 +1,27 @@
 /**
- * b-anime — All Application Views (Home, Browse, Schedule, Anime Details, Watch Room, History, Settings)
+ * zoobra — anime views (Home, Browse, Schedule, Details, Watch, History, Settings)
  * Built natively with m3svelte.js components & Material 3 dark tokens.
  */
 import { ICONS, svgIcon } from './icons.js';
 import {
+  Card,
   M3,
   childrenMountSnippet,
   createAnimeCardElement,
+  createCardElement,
+  createCardSkeleton,
+  createChipRow,
+  createEmptyState,
+  createInfoRow,
+  createRail,
+  createRailSkeleton,
   createScope,
   escapeHtml,
   formatDuration,
+  mountM3Tabs,
+  mountWithClass,
   openM3Dialog,
+  rawSnippet,
   timeAgo,
   toast
 } from './ui.js';
@@ -55,11 +66,25 @@ import {
 } from './state.js';
 import { href, navigate } from './router.js';
 import { mountPlayer, renderCommentBodyHtml } from './player.js';
+import { setTitle } from './theme.js';
+import {
+  completeOnboarding,
+  getMovieHistory,
+  getMyList,
+  getMode,
+  isInMyList,
+  replayOnboarding,
+  setLayout,
+  setMode,
+  toggleMyList,
+  applyLayout,
+  applyMode
+} from './state.js';
 
 const { ConnectedButtons } = M3;
 
 function setDocTitle(sub) {
-  document.title = sub ? `${sub} · b-anime` : 'b-anime — watch anime';
+  setTitle(sub);
 }
 
 // Patch rating badges in place once accurate Jikan TV/MPAA ratings load.
@@ -69,16 +94,19 @@ function hydrateRatingBadges(container) {
   if (!pills.length) return;
   // Titles whose Kitsu guide is already a full MAL rating ("PG-13 - Teens 13
   // or older") are accurate on their own — only upgrade the rough ones.
+  // Cap the lookup queue: the home screen can show 90+ cards and Jikan is
+  // rate-limited, so we only refine the first shelf-and-a-half.
   const ids = [...new Set(
     pills
       .filter((p) => p.dataset.ratingExact !== '1' && p.dataset.malId)
       .map((p) => p.dataset.malId)
-  )];
+  )].slice(0, 32);
   if (!ids.length) return;
 
   const apply = (id, rec) => {
     if (!rec?.label) return;
-    container.querySelectorAll(`[data-rating-pill][data-mal-id="${CSS.escape(id)}"]`).forEach((pill) => {
+    const safeId = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(id) : String(id).replace(/(["\\])/g, '\\$1');
+    container.querySelectorAll(`[data-rating-pill][data-mal-id="${safeId}"]`).forEach((pill) => {
       if (!pill.isConnected) return;
       const labelEl = pill.querySelector('[data-rating-label]');
       if (labelEl) labelEl.textContent = rec.label;
@@ -94,22 +122,9 @@ function hydrateRatingBadges(container) {
   }
 }
 
-// One consistent desktop tab bar used by Home, Details and Watch.
-function mountTabBar(navEl, items, activeValue, onChange) {
-  const paint = (active) => {
-    navEl.innerHTML = items.map((t) => `
-      <button type="button" class="b-tab${t.value === active ? ' is-active' : ''}" data-tab="${escapeHtml(t.value)}"
-        role="tab" aria-selected="${t.value === active}">${escapeHtml(t.name)}</button>
-    `).join('');
-    navEl.querySelectorAll('[data-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        paint(btn.dataset.tab);
-        onChange(btn.dataset.tab);
-      });
-    });
-  };
-  paint(activeValue);
-  return paint;
+// One consistent tab bar (m3svelte VariableTabs) used by every section.
+function mountTabBar(navEl, items, activeValue, onChange, scope) {
+  return mountM3Tabs(navEl, scope, items, activeValue, onChange);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -118,108 +133,23 @@ function mountTabBar(navEl, items, activeValue, onChange) {
 export async function renderHomePage(container, scope) {
   setDocTitle('');
   container.innerHTML = `
-    <div class="b-page b-home-page">
-      <section class="b-hero-skeleton b-shimmer" id="home-hero"></section>
-      <section id="home-continue" hidden></section>
-
-      <section class="b-section">
-        <div class="b-section-head">
-          <h2>Discover</h2>
-        </div>
-        <nav class="b-tabbar b-tabbar--section" id="home-discover-tabs" role="tablist" aria-label="Discover shelves"></nav>
-        <div class="b-poster-grid" id="home-grid">
-          ${Array.from({ length: 6 }).map(() => `<div class="b-card-skel b-shimmer"></div>`).join('')}
-        </div>
-      </section>
+    <div class="z-page z-home">
+      <div id="home-hero"><section class="z-hero-skeleton b-shimmer"></section></div>
+      <div class="z-rail-stack" id="home-rails">
+        ${createRailSkeleton('Trending now').outerHTML}
+        ${createRailSkeleton('Top rated').outerHTML}
+      </div>
     </div>
   `;
 
-  // Continue Watching shelf comes straight from local history (instant).
-  const continueSection = container.querySelector('#home-continue');
-  let cwScope = null;
-  const renderContinueWatching = () => {
-    cwScope?.destroy();
-    const hist = getHistory().slice(0, 8);
-    if (!hist.length) {
-      continueSection.hidden = true;
-      continueSection.innerHTML = '';
-      return;
-    }
-    cwScope = createScope();
-    continueSection.hidden = false;
-    continueSection.className = 'b-section';
-    continueSection.innerHTML = `
-      <div class="b-section-head">
-        <h2>Continue Watching</h2>
-        <div id="cw-history-link"></div>
-      </div>
-      <div class="b-cw-row" id="cw-row"></div>
-    `;
-    cwScope.button(continueSection.querySelector('#cw-history-link'), {
-      label: 'Full History',
-      icon: ICONS.history,
-      variant: 'text',
-      size: 'xs',
-      href: href('/history')
-    });
-    const row = continueSection.querySelector('#cw-row');
-    hist.forEach((item) => {
-      const pct = item.duration > 0 ? Math.min(100, Math.round((item.progress / item.duration) * 100)) : 0;
-      const title = getTitle(item.title_obj ? { title: item.title_obj } : item);
-      const el = document.createElement('div');
-      el.className = 'b-cw-card';
-      el.innerHTML = `
-        <a href="${escapeHtml(href(`/watch/${item.anime_id}/${item.ep_num || 1}`))}" class="b-cw-thumb-wrap">
-          <img src="${escapeHtml(item.banner || item.img || '')}" alt="${escapeHtml(title)}" loading="lazy" />
-          <div class="b-cw-overlay">
-            <span class="b-play-orb b-play-orb-sm">${svgIcon(ICONS.play, 22)}</span>
-          </div>
-          <span class="b-pill b-pill-primary b-cw-ep">EP ${escapeHtml(item.ep_num || 1)}</span>
-          <span class="b-cw-time">${formatDuration(item.progress)} / ${formatDuration(item.duration)}</span>
-          <div class="b-cw-bar"><div style="width:${pct}%"></div></div>
-        </a>
-        <div class="b-cw-info">
-          <a href="${escapeHtml(href(`/anime/${item.anime_id}`))}" class="b-cw-title">${escapeHtml(title)}</a>
-          <button type="button" class="b-cw-remove" title="Remove from Continue Watching" aria-label="Remove">${svgIcon(ICONS.close, 16)}</button>
-        </div>
-      `;
-      el.querySelector('.b-cw-remove')?.addEventListener('click', (e) => {
-        e.preventDefault();
-        removeHistoryItem(item.anime_id);
-        toast('Removed from Continue Watching');
-      });
-      row.appendChild(el);
-    });
-  };
+  const heroHost = container.querySelector('#home-hero');
+  const railsHost = container.querySelector('#home-rails');
 
-  renderContinueWatching();
-  const unsubHist = subscribe('history', renderContinueWatching);
-  scope.onCleanup(() => {
-    unsubHist();
-    cwScope?.destroy();
-  });
-
-  // Shelves feed the single tabbed Discover grid instead of stacking every
-  // row on one screen.
-  let recentData = null;
-  let currentTab = 'trending';
-  let gridReady = false;
-  getRecent(1, 18).then((data) => {
-    recentData = data;
-    if (gridReady && currentTab === 'fresh') renderShelf('fresh');
-  }).catch(() => {});
-
-  const homeData = await getHome();
-  if (scope.destroyed) return;
-
-  // ── Hero Spotlight ──
-  const heroContainer = container.querySelector('#home-hero');
-  heroContainer.classList.remove('b-hero-skeleton', 'b-shimmer');
-  const spotlights = filterByMaturity(homeData.trending?.length ? homeData.trending : homeData.popular || []).slice(0, 7);
-
+  // ── Hero spotlight (Hulu-style immersive art, static copy, real controls) ──
   let heroScope = null;
   let activeSlide = 0;
   let heroPaused = false;
+  let spotlights = [];
 
   const renderHeroSlide = (idx) => {
     if (!spotlights.length || scope.destroyed) return;
@@ -229,58 +159,55 @@ export async function renderHomePage(container, scope) {
     heroScope = createScope();
 
     const title = getTitle(item);
-    const desc = item.description || 'Stream every episode in crisp HD with subbed and dubbed audio on b-anime.';
+    const desc = item.description || 'Every episode in HD, subbed and dubbed, ready when you are.';
     const hist = getHistoryEntry(item.id);
     const watchEp = hist?.ep_num || 1;
     const ratingLabel = maturityLabel(item);
 
-    heroContainer.className = 'b-hero-card';
-    heroContainer.innerHTML = `
-      <div class="b-hero-backdrop" style="background-image:url('${escapeHtml(item.banner || item.poster || '')}')"></div>
-      <div class="b-hero-scrim"></div>
-      <div class="b-hero-content">
-        <div class="b-hero-chips">
-          <span class="b-pill b-pill-spotlight">${svgIcon(ICONS.sparkles, 13)} Spotlight</span>
-          ${item.average_score ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 12)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
-          <span class="b-pill b-pill-dark">${escapeHtml(item.format || 'TV')}</span>
-          ${item.year ? `<span class="b-pill b-pill-dark">${escapeHtml(item.year)}</span>` : ''}
-          ${item.total_eps ? `<span class="b-pill b-pill-dark">${escapeHtml(item.total_eps)} eps</span>` : ''}
-          <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(item.id)}" data-rating-exact="${item.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}>${svgIcon(ICONS.shield, 12)} <span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+    heroHost.className = 'z-hero-host';
+    heroHost.innerHTML = `
+      <section class="z-hero z-hero--anime" aria-roledescription="carousel">
+        <div class="z-hero-art" style="background-image:url('${escapeHtml(item.banner || item.poster || '')}')"></div>
+        <div class="z-hero-scrim"></div>
+        <div class="z-hero-copy">
+          <p class="z-hero-eyebrow">${svgIcon(ICONS.sparkles, 15)} Spotlight</p>
+          ${item.clear_logo
+            ? `<img class="z-hero-logo" src="${escapeHtml(item.clear_logo)}" alt="${escapeHtml(title)}" />`
+            : `<h1 class="z-hero-title">${escapeHtml(title)}</h1>`}
+          <div class="z-hero-meta">
+            ${item.average_score ? `<span class="z-chip z-chip--score">${svgIcon(ICONS.star, 13)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
+            <span class="z-chip">${escapeHtml(item.format || 'TV')}</span>
+            ${item.year ? `<span class="z-chip">${escapeHtml(item.year)}</span>` : ''}
+            ${item.total_eps ? `<span class="z-chip">${escapeHtml(item.total_eps)} eps</span>` : ''}
+            <span class="z-chip z-chip--rating" data-rating-pill data-mal-id="${escapeHtml(item.id)}" data-rating-exact="${item.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+          </div>
+          <p class="z-hero-desc">${escapeHtml(desc)}</p>
+          <div class="z-hero-actions">
+            <span id="hero-watch"></span>
+            <span id="hero-details"></span>
+          </div>
         </div>
-
-        ${item.clear_logo
-          ? `<img class="b-hero-logo" src="${escapeHtml(item.clear_logo)}" alt="${escapeHtml(title)}" />`
-          : `<h1 class="b-hero-title">${escapeHtml(title)}</h1>`
-        }
-
-        <p class="b-hero-desc">${escapeHtml(desc)}</p>
-
-        <div class="b-hero-actions">
-          <span id="hero-watch"></span>
-          <span id="hero-details"></span>
+        <div class="z-hero-controls">
+          <span class="z-hero-arrows">
+            <span id="hero-prev"></span>
+            <span id="hero-next"></span>
+          </span>
+          <div class="z-hero-dots">
+            ${spotlights.map((_, i) => `<button type="button" class="z-hero-dot${i === activeSlide ? ' is-active' : ''}" data-slide="${i}" aria-label="Spotlight ${i + 1}"></button>`).join('')}
+          </div>
         </div>
-      </div>
-
-      <div class="b-hero-nav">
-        <div class="b-hero-dots">
-          ${spotlights.map((_, i) => `<button type="button" class="b-hero-dot ${i === activeSlide ? 'is-active' : ''}" data-slide="${i}" aria-label="Spotlight ${i + 1}"></button>`).join('')}
-        </div>
-        <div class="b-hero-arrows">
-          <span id="hero-prev"></span>
-          <span id="hero-next"></span>
-        </div>
-      </div>
+      </section>
     `;
 
-    heroScope.button(heroContainer.querySelector('#hero-watch'), {
-      label: hist ? `Resume Ep ${watchEp}` : 'Watch Now',
+    heroScope.button(heroHost.querySelector('#hero-watch'), {
+      label: hist ? `Resume ep ${watchEp}` : 'Watch now',
       icon: ICONS.play,
       variant: 'filled',
       size: 'm',
       href: href(`/watch/${item.id}/${watchEp}`)
     });
 
-    heroScope.button(heroContainer.querySelector('#hero-details'), {
+    heroScope.button(heroHost.querySelector('#hero-details'), {
       label: 'Details',
       icon: ICONS.info,
       variant: 'tonal',
@@ -288,7 +215,7 @@ export async function renderHomePage(container, scope) {
       href: href(`/anime/${item.id}`)
     });
 
-    heroScope.button(heroContainer.querySelector('#hero-prev'), {
+    heroScope.button(heroHost.querySelector('#hero-prev'), {
       icon: ICONS.chevronLeft,
       variant: 'tonal',
       size: 'xs',
@@ -296,7 +223,7 @@ export async function renderHomePage(container, scope) {
       onclick: () => renderHeroSlide(activeSlide - 1)
     });
 
-    heroScope.button(heroContainer.querySelector('#hero-next'), {
+    heroScope.button(heroHost.querySelector('#hero-next'), {
       icon: ICONS.chevronRight,
       variant: 'tonal',
       size: 'xs',
@@ -304,82 +231,182 @@ export async function renderHomePage(container, scope) {
       onclick: () => renderHeroSlide(activeSlide + 1)
     });
 
-    heroContainer.querySelectorAll('[data-slide]').forEach((dot) => {
+    heroHost.querySelectorAll('[data-slide]').forEach((dot) => {
       dot.addEventListener('click', () => renderHeroSlide(Number(dot.dataset.slide)));
     });
   };
 
-  renderHeroSlide(0);
-  heroContainer.addEventListener('mouseenter', () => { heroPaused = true; });
-  heroContainer.addEventListener('mouseleave', () => { heroPaused = false; });
-
-  const heroInterval = setInterval(() => {
+  heroHost.addEventListener('mouseenter', () => { heroPaused = true; });
+  heroHost.addEventListener('mouseleave', () => { heroPaused = false; });
+  const heroTimer = setInterval(() => {
     if (!heroPaused && spotlights.length > 1) renderHeroSlide(activeSlide + 1);
-  }, 8000);
-
+  }, 9000);
   scope.onCleanup(() => {
-    clearInterval(heroInterval);
+    clearInterval(heroTimer);
     heroScope?.destroy();
   });
 
-  // ── Tabbed Discover Grid ──
-  const grid = container.querySelector('#home-grid');
-  let shelfScope = null;
+  // ── Rails ──
+  let homeData = null;
+  let recentData = null;
 
-  const shelfItems = (key) => {
-    if (key === 'fresh') {
-      return (recentData?.results || []).slice(0, 18).map((item) => ({
-        ...item,
-        __fresh: true,
-        ep_num: item.ep_num || 1
+  const historyItems = () => getHistory().slice(0, 14);
+
+  const renderRails = () => {
+    if (scope.destroyed) return;
+    railsHost.innerHTML = '';
+
+    const hist = historyItems();
+    if (hist.length) {
+      railsHost.appendChild(createRail({
+        title: 'Continue watching',
+        subtitle: 'Jump back into the episode you left',
+        seeAllHref: href('/history'),
+        scope,
+        items: hist.map((h) => ({
+          id: String(h.anime_id || h.id),
+          title: h.title_obj || h.title || 'Untitled',
+          poster: h.img || h.poster || '',
+          banner: h.banner || '',
+          format: h.format || 'TV',
+          ep_num: h.ep_num || 1
+        })),
+        cardOpts: (item) => {
+          const entry = hist.find((h) => String(h.anime_id || h.id) === String(item.id));
+          const pct = entry && entry.duration > 0 && entry.progress > 0
+            ? Math.min(100, Math.round((entry.progress / entry.duration) * 100))
+            : 0;
+          return {
+            watchDirect: true,
+            epNum: item.ep_num,
+            epBadge: `EP ${item.ep_num}`,
+            progressPercent: pct
+          };
+        }
       }));
     }
-    if (key === 'trending') return filterByMaturity(homeData.trending || []).slice(0, 18);
-    if (key === 'seasonal') return filterByMaturity(homeData.seasonal || []).slice(0, 18);
-    if (key === 'top') return filterByMaturity(homeData.top || []).slice(0, 18);
-    if (key === 'popular') return filterByMaturity(homeData.popular || []).slice(0, 18);
-    if (key === 'upcoming') return filterByMaturity(homeData.upcoming || []).slice(0, 18);
-    return [];
-  };
 
-  const renderShelf = (key) => {
-    currentTab = key;
-    shelfScope?.destroy();
-    shelfScope = createScope();
-    grid.innerHTML = '';
-    const items = shelfItems(key);
-    if (!items.length) {
-      grid.innerHTML = `<p class="b-muted">${key === 'fresh' ? 'Loading fresh episodes…' : 'Nothing here yet.'}</p>`;
-      return;
+    if (!homeData) return;
+    const shelf = (key) => filterByMaturity(homeData[key] || []);
+    const trending = shelf('trending');
+    const seasonal = shelf('seasonal');
+    const top = shelf('top');
+    const popular = shelf('popular');
+    const upcoming = shelf('upcoming');
+    const fresh = (recentData?.results || []).slice(0, 14);
+
+    if (trending.length) {
+      railsHost.appendChild(createRail({
+        title: 'Trending now',
+        subtitle: 'What anime fans are watching this week',
+        items: trending.slice(0, 16),
+        seeAllHref: href('/browse?sort=TRENDING_DESC'),
+        scope
+      }));
+      railsHost.appendChild(createRail({
+        title: 'Top 10 this week',
+        items: trending.slice(0, 10),
+        ranked: true,
+        scope
+      }));
     }
-    items.forEach((item) => {
-      grid.appendChild(
-        createAnimeCardElement(item, shelfScope, item.__fresh ? {
+
+    if (fresh.length) {
+      railsHost.appendChild(createRail({
+        title: 'Fresh episodes',
+        subtitle: 'Newest simulcast drops',
+        items: fresh,
+        seeAllHref: href('/browse'),
+        scope,
+        cardOpts: (item) => ({
           watchDirect: true,
           epNum: item.ep_num || 1,
           epBadge: `EP ${item.ep_num || 1}`
-        } : {})
-      );
+      })}));
+    }
+
+    if (seasonal.length) {
+      railsHost.appendChild(createRail({
+        title: 'This season',
+        subtitle: 'Currently airing',
+        items: seasonal.slice(0, 16),
+        seeAllHref: href('/browse?status=RELEASING'),
+        scope
+      }));
+    }
+
+    if (top.length) {
+      railsHost.appendChild(createRail({
+        title: 'Top rated anime',
+        items: top.slice(0, 16),
+        seeAllHref: href('/browse?sort=SCORE_DESC'),
+        scope
+      }));
+    }
+
+    if (popular.length) {
+      railsHost.appendChild(createRail({
+        title: 'Popular on zoobra',
+        items: popular.slice(0, 16),
+        seeAllHref: href('/browse?sort=POPULARITY_DESC'),
+        scope
+      }));
+    }
+
+    if (upcoming.length) {
+      railsHost.appendChild(createRail({
+        title: 'Upcoming',
+        subtitle: 'Not aired yet — set a reminder in your head',
+        items: upcoming.slice(0, 16),
+        seeAllHref: href('/browse?status=NOT_YET_RELEASED'),
+        scope
+      }));
+    }
+
+    // Genre shortcuts (M3 chips)
+    const chipsSection = document.createElement('section');
+    chipsSection.className = 'z-rail z-rail--chips';
+    chipsSection.innerHTML = `
+      <div class="z-rail-head">
+        <div class="z-rail-heading"><h2 class="z-rail-title">Browse by genre</h2></div>
+      </div>
+      <div class="z-chip-row" id="home-genres"></div>
+    `;
+    railsHost.appendChild(chipsSection);
+    createChipRow(chipsSection.querySelector('#home-genres'), scope, BROWSE_GENRES.slice(0, 14), {
+      onSelect: (genre) => navigate(href(`/browse?genres=${encodeURIComponent(genre)}`))
     });
-    hydrateRatingBadges(container);
   };
 
-  mountTabBar(
-    container.querySelector('#home-discover-tabs'),
-    [
-      { name: 'Trending', value: 'trending' },
-      { name: 'Fresh Episodes', value: 'fresh' },
-      { name: 'This Season', value: 'seasonal' },
-      { name: 'Top Rated', value: 'top' },
-      { name: 'Upcoming', value: 'upcoming' }
-    ],
-    'trending',
-    (val) => renderShelf(val)
-  );
-  renderShelf('trending');
-  gridReady = true;
-  scope.onCleanup(() => shelfScope?.destroy());
+  const unsubHistory = subscribe('history', renderRails);
+  scope.onCleanup(unsubHistory);
 
+  renderRails();
+
+  getRecent(1, 18).then((data) => {
+    recentData = data;
+    renderRails();
+  }).catch(() => {});
+
+  try {
+    homeData = await getHome();
+  } catch (err) {
+    if (!scope.destroyed) {
+      createEmptyState(railsHost, {
+        icon: ICONS.warning,
+        title: 'Could not reach the anime catalogue',
+        body: 'Kitsu is not answering right now. Try again or switch to Movies.',
+        actionLabel: 'Retry',
+        onAction: () => navigate(href('/'))
+      }, scope);
+    }
+    return;
+  }
+  if (scope.destroyed) return;
+
+  spotlights = filterByMaturity(homeData.trending?.length ? homeData.trending : homeData.popular || []).slice(0, 7);
+  renderHeroSlide(0);
+  renderRails();
   hydrateRatingBadges(container);
 }
 
@@ -409,15 +436,16 @@ export async function renderBrowsePage(container, scope, route) {
 
   container.innerHTML = `
     <div class="b-page b-browse-page">
-      <header class="b-page-header">
+      <header class="z-page-head">
         <div>
-          <h1>Browse Anime</h1>
-          <p class="b-muted" id="browse-status-text">Loading catalog…</p>
+          <p class="z-eyebrow">${state.query ? 'Search' : 'Catalogue'}</p>
+          <h1>${state.query ? 'Search results' : 'Browse anime'}</h1>
+          <p class="z-page-sub" id="browse-status-text">Loading catalog…</p>
         </div>
-        <div id="browse-reset-slot"></div>
+        <div class="z-page-head-actions" id="browse-reset-slot"></div>
       </header>
 
-      <section class="b-filter-deck" aria-label="Filters">
+      <section class="z-filterbar" aria-label="Filters">
         <div class="b-filter-selects">
           <div id="browse-sort"></div>
           <div id="browse-format"></div>
@@ -425,11 +453,11 @@ export async function renderBrowsePage(container, scope, route) {
           <div id="browse-season"></div>
           <div id="browse-year"></div>
         </div>
-        <div class="b-genre-chips" id="browse-genres"></div>
+        <div class="z-chip-row" id="browse-genres"></div>
       </section>
 
-      <div class="b-poster-grid" id="browse-grid" style="margin-top:1.35rem"></div>
-      <div class="b-load-more-wrap" id="browse-more-wrap" hidden>
+      <div class="z-grid" id="browse-grid" style="margin-top:1.35rem"></div>
+      <div class="z-loadmore" id="browse-more-wrap" hidden>
         <span id="browse-more-btn"></span>
       </div>
     </div>
@@ -490,7 +518,8 @@ export async function renderBrowsePage(container, scope, route) {
     if (!append) {
       resultsScope?.destroy();
       resultsScope = createScope();
-      grid.innerHTML = Array.from({ length: 10 }).map(() => `<div class="b-card-skel b-shimmer"></div>`).join('');
+      grid.innerHTML = '';
+      for (let i = 0; i < 10; i++) grid.appendChild(createCardSkeleton());
       moreWrap.hidden = true;
     }
 
@@ -513,13 +542,23 @@ export async function renderBrowsePage(container, scope, route) {
 
     if (!append && list.length === 0) {
       statusText.textContent = 'No matching anime found.';
-      grid.innerHTML = `
-        <div class="b-empty-state">
-          <div class="b-empty-icon">${svgIcon(ICONS.search, 36)}</div>
-          <h3>No anime matched those filters</h3>
-          <p class="b-muted">Try relaxing a genre or clearing the year/season filter.</p>
-        </div>
-      `;
+      createEmptyState(grid, {
+        icon: ICONS.search,
+        title: 'No anime matched those filters',
+        body: 'Try relaxing a genre or clearing the year/season filter.',
+        actionLabel: 'Reset filters',
+        onAction: () => {
+          state.genres = [];
+          state.year = '';
+          state.season = '';
+          state.status = '';
+          state.format = '';
+          state.sort = 'POPULARITY_DESC';
+          state.page = 1;
+          renderGenreChips();
+          runSearch(false);
+        }
+      }, resultsScope);
       moreWrap.hidden = true;
       return;
     }
@@ -529,7 +568,7 @@ export async function renderBrowsePage(container, scope, route) {
     });
     hydrateRatingBadges(container);
 
-    const shown = grid.querySelectorAll('.b-anime-card').length;
+    const shown = grid.querySelectorAll('.z-card').length;
     statusText.textContent = data.total
       ? `Showing ${shown} of ${data.total.toLocaleString()} titles`
       : `Showing ${shown} titles`;
@@ -740,13 +779,17 @@ export async function renderSchedulePage(container, scope) {
     if (audioFilter === 'dub') dayItems = dayItems.filter((x) => x.is_dub);
 
     if (!dayItems.length) {
-      listEl.innerHTML = `
-        <div class="b-empty-state">
-          <div class="b-empty-icon">${svgIcon(ICONS.calendar, 36)}</div>
-          <h3>No scheduled episodes for this filter</h3>
-          <p class="b-muted">Pick another day of the week or switch back to All Releases.</p>
-        </div>
-      `;
+      createEmptyState(listEl, {
+        icon: ICONS.calendar,
+        title: 'No scheduled episodes for this filter',
+        body: 'Pick another day of the week or switch back to All Releases.',
+        actionLabel: 'Reset filter',
+        onAction: () => {
+          audioFilter = 'all';
+          renderFilterChips();
+          renderDayList();
+        }
+      }, listScope);
       return;
     }
 
@@ -764,33 +807,44 @@ export async function renderSchedulePage(container, scope) {
       const ratingLabel = maturityLabel(item);
 
       const row = document.createElement('article');
-      row.className = `b-sched-item ${aired ? 'is-aired' : 'is-upcoming'}`;
-      row.innerHTML = `
-        <div class="b-sched-time-col">
-          <strong class="b-sched-time">${escapeHtml(item.airing_time || 'TBA')}</strong>
-          <span class="b-sched-countdown ${aired ? 'aired' : ''}">${escapeHtml(item.delayed || statusBadge)}</span>
-        </div>
-        <a href="${escapeHtml(href(`/anime/${item.id}`))}" class="b-sched-poster">
-          <img src="${escapeHtml(item.poster || item.img || '')}" alt="${escapeHtml(title)}" loading="lazy" />
-        </a>
-        <div class="b-sched-main">
-          <a href="${escapeHtml(href(`/anime/${item.id}`))}" class="b-sched-title">${escapeHtml(title)}</a>
-          <div class="b-sched-tags">
-            <span class="b-pill b-pill-primary">Episode ${escapeHtml(item.episode || 1)}</span>
-            <span class="b-pill ${item.is_dub ? 'b-pill-accent' : 'b-pill-dark'}">${item.is_dub ? 'DUB' : 'SUB'}</span>
-            ${item.average_score ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 11)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
-            <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(item.id)}" data-rating-exact="${item.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
-          </div>
-        </div>
-        <div class="b-sched-actions"></div>
+      row.className = 'z-sched-row';
+      const host = document.createElement('span');
+      host.className = 'z-sched-host';
+      row.appendChild(host);
+
+      const inner = `
+        <span class="b-sched-item ${aired ? 'is-aired' : 'is-upcoming'}">
+          <span class="b-sched-time-col">
+            <strong class="b-sched-time">${escapeHtml(item.airing_time || 'TBA')}</strong>
+            <span class="b-sched-countdown ${aired ? 'aired' : ''}">${escapeHtml(item.delayed || statusBadge)}</span>
+          </span>
+          <span class="b-sched-poster">
+            ${item.poster || item.img ? `<img src="${escapeHtml(item.poster || item.img)}" alt="" loading="lazy" />` : ''}
+          </span>
+          <span class="b-sched-main">
+            <span class="b-sched-title">${escapeHtml(title)}</span>
+            <span class="b-sched-tags">
+              <span class="z-pill">EP ${escapeHtml(item.episode || 1)}</span>
+              <span class="z-pill${item.is_dub ? ' z-pill--accent' : ''}">${item.is_dub ? 'DUB' : 'SUB'}</span>
+              ${item.average_score ? `<span class="z-pill z-pill--score">${svgIcon(ICONS.star, 11)} ${(item.average_score / 10).toFixed(1)}</span>` : ''}
+              <span class="z-pill z-pill--rating" data-rating-pill data-mal-id="${escapeHtml(item.id)}" data-rating-exact="${item.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+            </span>
+          </span>
+          <span class="z-sched-cta">${svgIcon(aired ? ICONS.play : ICONS.info, 16)}<span>${aired ? 'Watch' : 'Details'}</span></span>
+        </span>
       `;
-      listScope.button(row.querySelector('.b-sched-actions'), {
-        label: aired ? 'Watch' : 'Details',
-        icon: aired ? ICONS.play : ICONS.info,
-        variant: aired ? 'filled' : 'tonal',
-        size: 'xs',
-        href: aired ? href(`/watch/${item.id}/${item.episode || 1}`) : href(`/anime/${item.id}`)
-      });
+
+      try {
+        mountWithClass(listScope, Card, host, {
+          variant: 'filled',
+          'aria-label': `${title} — ${aired ? 'watch now' : 'view details'}`,
+          children: rawSnippet(`<span class="z-sched-inner">${inner}</span>`),
+          onclick: () => navigate(aired ? `/watch/${item.id}/${item.episode || 1}` : `/anime/${item.id}`)
+        }, 'z-sched-card');
+      } catch {
+        host.innerHTML = `<span class="z-sched-inner">${inner}</span>`;
+        host.addEventListener('click', () => navigate(aired ? `/watch/${item.id}/${item.episode || 1}` : `/anime/${item.id}`));
+      }
       listEl.appendChild(row);
     });
     hydrateRatingBadges(container);
@@ -803,7 +857,8 @@ export async function renderSchedulePage(container, scope) {
     (val) => {
       selectedDayKey = val;
       renderDayList();
-    }
+    },
+    scope
   );
 
   renderFilterChips();
@@ -834,22 +889,14 @@ export async function renderAnimePage(container, scope, route) {
   if (scope.destroyed) return;
 
   if (!info) {
-    container.innerHTML = `
-      <div class="b-page">
-        <div class="b-empty-state">
-          <div class="b-empty-icon">${svgIcon(ICONS.warning, 36)}</div>
-          <h3>Couldn't load anime details</h3>
-          <p class="b-muted">This ID might not exist or the metadata service timed out.</p>
-          <div id="err-back-home" style="margin-top:1rem"></div>
-        </div>
-      </div>
-    `;
-    scope.button(container.querySelector('#err-back-home'), {
-      label: 'Back to Home',
-      icon: ICONS.home,
-      variant: 'filled',
-      href: href('/')
-    });
+    container.innerHTML = '<div class="b-page" id="det-error"></div>';
+    createEmptyState(container.querySelector('#det-error'), {
+      icon: ICONS.warning,
+      title: "Couldn't load anime details",
+      body: 'This ID might not exist or the metadata service timed out.',
+      actionLabel: 'Back to home',
+      actionHref: href('/')
+    }, scope);
     return;
   }
 
@@ -878,13 +925,13 @@ export async function renderAnimePage(container, scope, route) {
             <img class="b-detail-poster" src="${escapeHtml(info.poster || '')}" alt="${escapeHtml(title)}" />
           </div>
           <div class="b-detail-info">
-            <div class="b-hero-chips">
-              ${info.average_score ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 13)} ${(info.average_score / 10).toFixed(1)}</span>` : ''}
-              <span class="b-pill b-pill-primary">${escapeHtml(statusMap[info.status] || info.status)}</span>
-              <span class="b-pill b-pill-dark">${escapeHtml(info.format || 'TV')}</span>
-              ${info.season || info.year ? `<span class="b-pill b-pill-dark">${escapeHtml([info.season, info.year].filter(Boolean).join(' '))}</span>` : ''}
-              <span class="b-pill b-pill-dark">${escapeHtml(epCount)} Episodes</span>
-              <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(info.id)}" data-rating-exact="${info.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}>${svgIcon(ICONS.shield, 12)} <span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+            <div class="z-title-badges">
+              ${info.average_score ? `<span class="z-chip z-chip--score">${svgIcon(ICONS.star, 13)} ${(info.average_score / 10).toFixed(1)}</span>` : ''}
+              <span class="z-chip z-chip--accent">${escapeHtml(statusMap[info.status] || info.status)}</span>
+              <span class="z-chip">${escapeHtml(info.format || 'TV')}</span>
+              ${info.season || info.year ? `<span class="z-chip">${escapeHtml([info.season, info.year].filter(Boolean).join(' '))}</span>` : ''}
+              <span class="z-chip">${escapeHtml(epCount)} episodes</span>
+              <span class="z-chip z-chip--rating" data-rating-pill data-mal-id="${escapeHtml(info.id)}" data-rating-exact="${info.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}>${svgIcon(ICONS.shield, 12)} <span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
             </div>
 
             ${info.clear_logo
@@ -897,6 +944,7 @@ export async function renderAnimePage(container, scope, route) {
 
             <div class="b-detail-actions">
               <span id="det-watch-btn"></span>
+              <span id="det-list-btn"></span>
               <span id="det-share-btn"></span>
             </div>
           </div>
@@ -927,34 +975,25 @@ export async function renderAnimePage(container, scope, route) {
             <span>This title is rated ${escapeHtml(ratingLabel)} and exceeds your maturity setting.</span>
           </div>
         ` : ''}
-        <div class="b-overview-grid">
+        <div class="z-title-columns">
           <div>
-            <h2 class="b-panel-title">Synopsis</h2>
+            <h2 class="z-rail-title">Synopsis</h2>
             <p class="b-synopsis-full">${escapeHtml(info.description || 'No synopsis available.')}</p>
             <div class="b-detail-genres" id="det-genres" style="margin-top:1rem"></div>
           </div>
-          <dl class="b-facts">
-            <div><dt>Format</dt><dd>${escapeHtml(info.format || 'TV')}</dd></div>
-            <div><dt>Status</dt><dd>${escapeHtml(statusMap[info.status] || info.status || '—')}</dd></div>
-            <div><dt>Season</dt><dd>${escapeHtml(info.season || '—')} ${escapeHtml(info.year || '')}</dd></div>
-            <div><dt>Episodes</dt><dd>${escapeHtml(epCount)}</dd></div>
-            <div><dt>Runtime</dt><dd>${escapeHtml(info.duration || 24)} min</dd></div>
-            <div><dt>Score</dt><dd>${info.average_score ? `${(info.average_score / 10).toFixed(1)} / 10` : '—'}</dd></div>
-            <div><dt>Rating</dt><dd>${escapeHtml(ratingLabel || 'Not rated')}</dd></div>
-            <div><dt>Year</dt><dd>${escapeHtml(info.year || '—')}</dd></div>
-          </dl>
+          <div class="z-title-facts" id="det-facts"></div>
         </div>
       </section>
 
       <section class="b-tab-panel" data-panel="related" hidden>
         ${info.relations?.length
-          ? `<div class="b-poster-grid" id="det-relations-grid"></div>`
+          ? `<div class="z-grid" id="det-relations-grid"></div>`
           : `<p class="b-muted">No related seasons or movies listed.</p>`}
       </section>
 
       <section class="b-tab-panel" data-panel="more" hidden>
         ${info.recommendations?.length
-          ? `<div class="b-poster-grid" id="det-recs-grid"></div>`
+          ? `<div class="z-grid" id="det-recs-grid"></div>`
           : `<p class="b-muted">No recommendations yet.</p>`}
       </section>
     </div>
@@ -967,6 +1006,28 @@ export async function renderAnimePage(container, scope, route) {
     variant: 'filled',
     size: 'm',
     href: href(`/watch/${info.id}/${resumeEp}`)
+  });
+
+  const animeListed = isInMyList('anime', info.id);
+  scope.button(container.querySelector('#det-list-btn'), {
+    label: animeListed ? 'In My List' : 'My List',
+    icon: animeListed ? ICONS.check : ICONS.add,
+    variant: 'tonal',
+    size: 'm',
+    onclick: () => {
+      const added = toggleMyList({
+        kind: 'anime',
+        id: String(info.id),
+        title: getTitle(info),
+        poster: info.poster,
+        banner: info.banner,
+        year: info.year,
+        format: info.format,
+        score: info.average_score
+      });
+      toast(added ? 'Added to My List' : 'Removed from My List');
+      navigate(location.pathname + location.search);
+    }
   });
 
   scope.button(container.querySelector('#det-share-btn'), {
@@ -995,6 +1056,22 @@ export async function renderAnimePage(container, scope, route) {
       onclick: () => navigate(`/browse?genres=${encodeURIComponent(g)}`)
     });
   });
+
+  // Facts — M3 list items, same component as the cinema title page.
+  const factsHost = container.querySelector('#det-facts');
+  if (factsHost) {
+    [
+      ['Format', info.format || 'TV', ICONS.tv],
+      ['Status', statusMap[info.status] || info.status || '—', ICONS.info],
+      ['Season', [info.season, info.year].filter(Boolean).join(' ') || '—', ICONS.calendar],
+      ['Episodes', String(epCount), ICONS.gridView],
+      ['Runtime', `${info.duration || 24} min`, ICONS.info],
+      ['Score', info.average_score ? `${(info.average_score / 10).toFixed(1)} / 10` : '—', ICONS.star],
+      ['Rating', ratingLabel || 'Not rated', ICONS.shield]
+    ].forEach(([headline, supporting, icon]) => {
+      createInfoRow(factsHost, scope, { icon, headline, supporting });
+    });
+  }
 
   // Relations + recommendations render once, into their own panels
   const relatedItems = filterByMaturity(info.relations).slice(0, 18);
@@ -1034,7 +1111,8 @@ export async function renderAnimePage(container, scope, route) {
     (val) => {
       panels.forEach((p) => { p.hidden = p.dataset.panel !== val; });
       hydrateRatingBadges(container);
-    }
+    },
+    scope
   );
 
   // Episodes browser (with range chunks of 50 + search + grid/list toggle)
@@ -1044,6 +1122,7 @@ export async function renderAnimePage(container, scope, route) {
   let epLayout = episodes.length > 36 ? 'compact' : 'grid'; // 'grid' | 'compact'
   let rangeScope = null;
   let modeScope = null;
+  let epCardScope = null;
 
   const epContainer = container.querySelector('#det-ep-container');
   const epRangesWrap = container.querySelector('#det-ep-ranges');
@@ -1117,31 +1196,40 @@ export async function renderAnimePage(container, scope, route) {
       return;
     }
 
+    epCardScope?.destroy();
+    epCardScope = createScope();
+    epContainer.innerHTML = '';
+
     if (epLayout === 'compact') {
-      epContainer.className = 'b-ep-number-grid';
-      epContainer.innerHTML = visible.map((ep) => {
+      epContainer.className = 'z-ep-num-grid';
+      visible.forEach((ep) => {
         const prog = getEpisodeProgress(info.id, ep.ep_num);
-        return `
-          <a class="b-ep-num-tile ${prog.watched ? 'is-watched' : ''} ${ep.ep_num === resumeEp && hist ? 'is-current' : ''}"
-             href="${escapeHtml(href(`/watch/${info.id}/${ep.ep_num}`))}"
-             title="${escapeHtml(ep.name || `Episode ${ep.ep_num}`)}">
-            <span>${ep.ep_num}</span>
-          </a>
-        `;
-      }).join('');
+        const isCurrent = ep.ep_num === resumeEp && hist;
+        const slot = document.createElement('span');
+        slot.className = 'z-ep-num-slot';
+        epContainer.appendChild(slot);
+        epCardScope.button(slot, {
+          label: String(ep.ep_num),
+          variant: isCurrent ? 'filled' : prog.watched ? 'tonal' : 'outlined',
+          size: 's',
+          title: ep.name || `Episode ${ep.ep_num}`,
+          className: `z-ep-num${isCurrent ? ' is-current' : ''}${prog.watched ? ' is-watched' : ''}`,
+          onclick: () => navigate(href(`/watch/${info.id}/${ep.ep_num}`))
+        });
+      });
       return;
     }
 
-    epContainer.className = 'b-ep-grid';
-    epContainer.innerHTML = visible.map((ep) => {
+    epContainer.className = 'z-grid z-ep-grid';
+    visible.forEach((ep) => {
       const prog = getEpisodeProgress(info.id, ep.ep_num);
       const pct = prog.duration > 0 ? Math.min(100, Math.round((prog.progress / prog.duration) * 100)) : 0;
       const thumb = ep.img || info.banner || info.poster || '';
-      return `
-        <a class="b-ep-card ${prog.watched ? 'is-watched' : ''}" href="${escapeHtml(href(`/watch/${info.id}/${ep.ep_num}`))}">
+      const inner = `
+        <div class="b-ep-card ${prog.watched ? 'is-watched' : ''}">
           <div class="b-ep-thumb">
             ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : ''}
-            <span class="b-pill b-pill-primary b-ep-num-badge">EP ${ep.ep_num}</span>
+            <span class="z-pill z-pill--accent b-ep-num-badge">EP ${ep.ep_num}</span>
             ${prog.watched ? `<span class="b-ep-watched-tag">${svgIcon(ICONS.check, 13)} Watched</span>` : ''}
             ${pct > 0 ? `<div class="b-card-progress"><div class="b-card-progress-fill" style="width:${pct}%"></div></div>` : ''}
           </div>
@@ -1149,9 +1237,26 @@ export async function renderAnimePage(container, scope, route) {
             <h4>${escapeHtml(ep.name || `Episode ${ep.ep_num}`)}</h4>
             ${ep.desc ? `<p>${escapeHtml(ep.desc)}</p>` : `<p class="b-muted">${ep.runtime || 24} min</p>`}
           </div>
-        </a>
+        </div>
       `;
-    }).join('');
+      const card = document.createElement('article');
+      card.className = 'z-ep-card';
+      const host = document.createElement('span');
+      host.className = 'z-ep-card-host';
+      card.appendChild(host);
+      try {
+        mountWithClass(epCardScope, Card, host, {
+          variant: 'filled',
+          'aria-label': `${ep.name || `Episode ${ep.ep_num}`} — play`,
+          children: rawSnippet(inner),
+          onclick: () => navigate(href(`/watch/${info.id}/${ep.ep_num}`))
+        }, 'z-ep-card-body');
+      } catch {
+        host.innerHTML = inner;
+        host.addEventListener('click', () => navigate(href(`/watch/${info.id}/${ep.ep_num}`)));
+      }
+      epContainer.appendChild(card);
+    });
   };
 
   scope.textField(container.querySelector('#det-ep-search'), {
@@ -1172,6 +1277,7 @@ export async function renderAnimePage(container, scope, route) {
   scope.onCleanup(() => {
     rangeScope?.destroy();
     modeScope?.destroy();
+    epCardScope?.destroy();
   });
 
   hydrateRatingBadges(container);
@@ -1518,6 +1624,7 @@ export async function renderWatchPage(container, scope, route) {
   let sbRangeIdx = Math.floor((epNum - 1) / SIDEBAR_CHUNK);
   let sbSearch = '';
   let sbRangeScope = null;
+  let sbListScope = null;
 
   const sbRangesWrap = container.querySelector('#watch-ep-ranges');
   const sbListWrap = container.querySelector('#watch-ep-list');
@@ -1551,19 +1658,29 @@ export async function renderWatchPage(container, scope, route) {
       list = episodesList.slice(sbRangeIdx * SIDEBAR_CHUNK, (sbRangeIdx + 1) * SIDEBAR_CHUNK);
     }
 
-    sbListWrap.innerHTML = list.map((e) => {
+    sbListScope?.destroy();
+    sbListScope = createScope();
+    sbListWrap.innerHTML = '';
+    list.forEach((e) => {
       const isCurrent = Number(e.ep_num) === epNum;
       const prog = getEpisodeProgress(animeId, e.ep_num);
-      return `
-        <a href="${escapeHtml(href(`/watch/${animeId}/${e.ep_num}`))}"
-           class="b-sb-ep ${isCurrent ? 'is-active' : ''} ${prog.watched ? 'is-watched' : ''}"
-           data-ep="${e.ep_num}">
-          <span class="b-sb-ep-num">${e.ep_num}</span>
-          <span class="b-sb-ep-name">${escapeHtml(e.name || `Episode ${e.ep_num}`)}</span>
-          ${isCurrent ? `<span class="b-sb-playing">${svgIcon(ICONS.play, 16)}</span>` : (prog.watched ? `<span class="b-sb-check">${svgIcon(ICONS.check, 14)}</span>` : '')}
-        </a>
-      `;
-    }).join('');
+      const row = document.createElement('div');
+      row.className = 'z-sb-row';
+      sbListWrap.appendChild(row);
+      sbListScope.mount(M3.ListItem, row, {
+        href: href(`/watch/${animeId}/${e.ep_num}`),
+        overline: `Episode ${e.ep_num}`,
+        headline: e.name || `Episode ${e.ep_num}`,
+        supporting: isCurrent ? 'Now playing' : prog.watched ? 'Watched' : '',
+        lines: 3,
+        trailing: rawSnippet(svgIcon(isCurrent ? ICONS.play : prog.watched ? ICONS.check : ICONS.chevronRight, 18))
+      });
+      const node = row.querySelector('.m3-container');
+      if (node) {
+        if (isCurrent) node.classList.add('is-active');
+        if (prog.watched) node.classList.add('is-watched');
+      }
+    });
 
     requestAnimationFrame(() => {
       const activeNode = sbListWrap.querySelector('.is-active');
@@ -1713,7 +1830,8 @@ export async function renderWatchPage(container, scope, route) {
     'details',
     (val) => {
       watchPanels.forEach((p) => { p.hidden = p.dataset.wpanel !== val; });
-    }
+    },
+    scope
   );
 
   // ───────── Episode Comments / Discussions ─────────
@@ -2026,20 +2144,13 @@ export async function renderHistoryPage(container, scope) {
     }
 
     if (!list.length) {
-      wrap.innerHTML = `
-        <div class="b-empty-state">
-          <div class="b-empty-icon">${svgIcon(ICONS.history, 36)}</div>
-          <h3>No watch history yet</h3>
-          <p class="b-muted">Episodes you watch will automatically save your progress here.</p>
-          <div id="hist-go-home" style="margin-top:1rem"></div>
-        </div>
-      `;
-      listScope.button(wrap.querySelector('#hist-go-home'), {
-        label: 'Explore Anime',
-        icon: ICONS.explore,
-        variant: 'filled',
-        href: href('/')
-      });
+      createEmptyState(wrap, {
+        icon: ICONS.history,
+        title: 'No watch history yet',
+        body: 'Episodes you watch will automatically save your progress here.',
+        actionLabel: 'Explore anime',
+        actionHref: href('/')
+      }, listScope);
       return;
     }
 
@@ -2124,6 +2235,35 @@ export async function renderSettingsPage(container, scope) {
         </header>
 
         <div class="b-settings-grid">
+          <section class="b-settings-card b-settings-card--wide">
+            <h2>Appearance</h2>
+            <p class="b-muted">Layout and the experience you see on this device.</p>
+
+            <div class="b-set-row">
+              <div>
+                <strong>Layout</strong>
+                <p class="b-muted">Desktop top bar or the mobile app layout with bottom navigation</p>
+              </div>
+              <div id="set-layout-group"></div>
+            </div>
+
+            <div class="b-set-row">
+              <div>
+                <strong>Content mode</strong>
+                <p class="b-muted">Anime (mint) or movies &amp; TV (blood orange)</p>
+              </div>
+              <div id="set-mode-group"></div>
+            </div>
+
+            <div class="b-set-row">
+              <div>
+                <strong>Welcome screen</strong>
+                <p class="b-muted">Show the desktop/mobile chooser again on this device</p>
+              </div>
+              <span id="set-onboard-btn"></span>
+            </div>
+          </section>
+
           <section class="b-settings-card">
             <h2>Preferences</h2>
             <p class="b-muted">Language and content visibility.</p>
@@ -2190,6 +2330,57 @@ export async function renderSettingsPage(container, scope) {
         resetSettings();
         toast('Settings restored to defaults');
         render();
+      }
+    });
+
+    innerScope.mount(ConnectedButtons, container.querySelector('#set-layout-group'), {
+      children: childrenMountSnippet((el, sub) => {
+        [['auto', 'Auto'], ['desktop', 'Desktop'], ['mobile', 'Mobile']].forEach(([value, label]) => {
+          const sp = document.createElement('span');
+          el.appendChild(sp);
+          sub.button(sp, {
+            label,
+            variant: s.layout === value ? 'filled' : 'tonal',
+            size: 'xs',
+            title: value === 'auto' ? 'Follow the screen size' : `${label} layout`,
+            onclick: () => {
+              setLayout(value);
+              applyLayout();
+              render();
+              toast(`Layout set to ${label}`);
+            }
+          });
+        });
+      })
+    });
+
+    innerScope.mount(ConnectedButtons, container.querySelector('#set-mode-group'), {
+      children: childrenMountSnippet((el, sub) => {
+        [['anime', 'Anime'], ['cinema', 'Movies & TV']].forEach(([value, label]) => {
+          const sp = document.createElement('span');
+          el.appendChild(sp);
+          sub.button(sp, {
+            label,
+            variant: s.mode === value ? 'filled' : 'tonal',
+            size: 'xs',
+            onclick: () => {
+              setMode(value);
+              applyMode(value);
+              navigate(value === 'cinema' ? '/movies' : '/');
+            }
+          });
+        });
+      })
+    });
+
+    innerScope.button(container.querySelector('#set-onboard-btn'), {
+      label: 'Show chooser',
+      icon: ICONS.devices,
+      variant: 'tonal',
+      size: 'xs',
+      onclick: () => {
+        replayOnboarding();
+        window.dispatchEvent(new CustomEvent('zoobra:onboard'));
       }
     });
 
@@ -2440,7 +2631,7 @@ export function renderNotFoundPage(container, scope) {
       <div class="b-empty-state">
         <div class="b-empty-icon">${svgIcon(ICONS.explore, 40)}</div>
         <h1>Lost in another world?</h1>
-        <p class="b-muted">We couldn't find that page on b-anime.</p>
+        <p class="b-muted">We couldn't find that page on zoobra.</p>
         <div id="nf-home" style="margin-top:1rem"></div>
       </div>
     </div>

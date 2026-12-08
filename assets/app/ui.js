@@ -11,7 +11,8 @@ import {
   maturityLabel,
   updateSettings
 } from './state.js';
-import { href, refreshRoute } from './router.js';
+import { href, navigate, refreshRoute } from './router.js';
+import { cloverSvg } from './theme.js';
 
 export { M3 };
 
@@ -21,10 +22,15 @@ const {
   createRawSnippet,
   Button,
   FAB,
+  Card,
   Chip,
+  ChipChooser,
+  ConnectedButtons,
   Dialog,
   Divider,
+  Icon,
   LinearProgress,
+  ListItem,
   LoadingIndicator,
   SelectOutlined,
   Slider,
@@ -36,6 +42,8 @@ const {
   VariableTabs,
   snackbar
 } = M3;
+
+export { Card, ChipChooser, ConnectedButtons, Icon, ListItem, Divider };
 
 export function escapeHtml(str) {
   return String(str ?? '')
@@ -143,9 +151,13 @@ export function createScope() {
       if (title) props.title = title;
       if (title && iconOnly) props['aria-label'] = title;
       if (disabled) props.disabled = true;
-      if (className) props.class = className;
 
-      return this.mount(Button, target, props);
+      const el = this.mount(Button, target, props);
+      if (className) {
+        const node = target.querySelector(':scope > .m3-container') || target.lastElementChild;
+        String(className).split(/\s+/).filter(Boolean).forEach((cls) => node?.classList.add(cls));
+      }
+      return el;
     },
     fab(target, { icon, text = '', color = 'primary', size = 'normal', elevation = 'normal', onclick, title } = {}) {
       const props = { color, size, elevation, icon };
@@ -253,75 +265,402 @@ export function toast(message, actions = {}, closable = false, timeout = 3600) {
   }
 }
 
-// ───────── Expressive M3 Anime Card Builder ─────────
-export function createAnimeCardElement(anime, scope, opts = {}) {
-  const id = String(anime?.id || anime?.anime_id || anime?.mal_id || '');
-  const title = getTitle(anime);
-  const poster = anime?.poster || anime?.cover_image?.large || anime?.img || '';
-  const score = Number(anime?.average_score || 0);
-  const format = anime?.format || 'TV';
-  const year = anime?.year || '';
-  const epBadge = opts.epBadge || (anime?.ep_num ? `EP ${anime.ep_num}` : (anime?.total_eps ? `${anime.total_eps} eps` : ''));
-  const relationBadge = opts.relationBadge || anime?.relation_type || '';
-  const ratingLabel = maturityLabel(anime);
+// ═══════════════════════════════════════════════════════════════════════════
+// Cards — one M3 Card component renders anime AND cinema posters
+// ═══════════════════════════════════════════════════════════════════════════
+export function routeForItem(item, opts = {}) {
+  if (!item) return href('/');
+  const kind = item.kind || item.media_type;
+  const id = String(item.id || item.tmdb_id || item.mal_id || '');
+  if (opts.watchDirect) {
+    if (kind === 'movie' || kind === 'tv') return href(`/${kind}/${id}`);
+    return href(`/watch/${id}/${opts.epNum || item.ep_num || 1}`);
+  }
+  if (kind === 'movie' || kind === 'tv') return href(`/${kind}/${id}`);
+  return href(`/anime/${id}`);
+}
 
-  const hist = getHistoryEntry(id);
-  const targetHref = opts.watchDirect
-    ? href(`/watch/${id}/${opts.epNum || anime?.ep_num || hist?.ep_num || 1}`)
-    : href(`/anime/${id}`);
+function itemPoster(item) {
+  return item?.poster || item?.poster_large || item?.cover_image?.large || item?.img || '';
+}
 
-  const cardWrap = document.createElement('article');
-  cardWrap.className = 'b-anime-card';
+function itemSubtitle(item, opts) {
+  if (opts.subtitle) return opts.subtitle;
+  const bits = [];
+  if (item?.year) bits.push(item.year);
+  const kind = item?.kind || item?.media_type;
+  if (kind === 'movie') bits.push('Movie');
+  else if (kind === 'tv') bits.push('Series');
+  else if (item?.status === 'RELEASING') bits.push('Airing');
+  else if (item?.status === 'NOT_YET_RELEASED') bits.push('Upcoming');
+  if (!kind && item?.format) bits.push(item.format);
+  if (item?.runtime && !kind) bits.push(`${item.runtime}m`);
+  return bits.filter(Boolean).join(' · ');
+}
 
-  let progressPercent = 0;
-  if (opts.progressPercent !== undefined) {
-    progressPercent = opts.progressPercent;
-  } else if (hist && hist.duration > 0 && hist.progress > 0) {
-    progressPercent = Math.min(100, Math.round((hist.progress / hist.duration) * 100));
+function cardMarkup(item, opts) {
+  const title = getTitle(item);
+  const poster = itemPoster(item);
+  const score = Number(item?.average_score || 0);
+  const ratingLabel = maturityLabel(item);
+  const kind = item?.kind || item?.media_type;
+  const relationBadge = opts.relationBadge || item?.relation_type || '';
+  const epBadge = opts.epBadge || (item?.ep_num ? `EP ${item.ep_num}` : '');
+  const rank = opts.rank;
+  const progress = Math.max(0, Math.min(100, Number(opts.progressPercent) || 0));
+  const formatBadge = kind === 'movie' ? 'MOVIE' : kind === 'tv' ? 'SERIES' : (item?.format || 'TV');
+
+  return `
+    <div class="z-card-frame${rank ? ' z-card-frame--ranked' : ''}">
+      ${rank ? `<span class="z-card-rank" aria-hidden="true">${rank}</span>` : ''}
+      <div class="z-card-poster">
+        ${poster
+          ? `<img src="${escapeHtml(poster)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" />`
+          : `<div class="z-card-poster-empty">${cloverSvg(30)}</div>`}
+        <div class="z-card-scrim"></div>
+        <div class="z-card-top">
+          ${score > 0 ? `<span class="z-badge z-badge-score">${svgIcon(ICONS.star, 12)} ${(score / 10).toFixed(1)}</span>` : '<span></span>'}
+          <span class="z-badge z-badge-rating" data-rating-pill data-mal-id="${escapeHtml(String(item?.id || ''))}" data-rating-exact="${item?.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
+        </div>
+        <span class="z-card-play" aria-hidden="true">${svgIcon(ICONS.play, 24)}</span>
+        <div class="z-card-bottom">
+          <span class="z-badge z-badge-kind">${escapeHtml(formatBadge)}</span>
+          ${relationBadge ? `<span class="z-badge z-badge-accent">${escapeHtml(relationBadge)}</span>` : ''}
+          ${epBadge ? `<span class="z-badge z-badge-accent z-badge-ep">${escapeHtml(epBadge)}</span>` : ''}
+        </div>
+        ${progress > 0 ? `<span class="z-card-progress"><i style="width:${progress}%"></i></span>` : ''}
+      </div>
+      <div class="z-card-meta">
+        <h3 class="z-card-title" title="${escapeHtml(title)}">${escapeHtml(title)}</h3>
+        <p class="z-card-sub">${escapeHtml(itemSubtitle(item, opts))}</p>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Poster card used by every grid/rail in both modes.
+ * Rendered by m3svelte's Card (ripple, focus ring, elevation and hover are the
+ * real M3 behaviours) with the poster markup as its children.
+ */
+export function createCardElement(item, scope, opts = {}) {
+  const title = getTitle(item);
+  const wrap = document.createElement('article');
+  wrap.className = `z-card${opts.className ? ` ${opts.className}` : ''}`;
+  wrap.setAttribute('role', 'listitem');
+  wrap.dataset.kind = item?.kind || item?.media_type || 'anime';
+  wrap.dataset.id = String(item?.id || '');
+
+  const host = document.createElement('span');
+  host.className = 'z-card-host';
+  wrap.appendChild(host);
+
+  const go = () => {
+    if (opts.onSelect) opts.onSelect(item);
+    else navigate(routeForItem(item, opts));
+  };
+
+  const isAnime = !['movie', 'tv'].includes(item?.kind || item?.media_type || '');
+  const history = opts.progressPercent === undefined && isAnime ? getHistoryEntry(item?.id) : null;
+  const progressPercent = opts.progressPercent !== undefined
+    ? opts.progressPercent
+    : (history && history.duration > 0 && history.progress > 0
+      ? Math.min(100, Math.round((history.progress / history.duration) * 100))
+      : 0);
+
+  const html = cardMarkup(item, { ...opts, progressPercent });
+
+  try {
+    mountWithClass(scope, Card, host, {
+      variant: 'elevated',
+      'aria-label': `${title} — open details`,
+      children: rawSnippet(html),
+      onclick: go
+    }, 'z-m3-card');
+  } catch (err) {
+    // Never leave a hole in a grid: fall back to a plain anchor card.
+    host.innerHTML = `<a class="z-m3-card z-m3-card--fallback" href="${escapeHtml(routeForItem(item, opts))}">${html}</a>`;
+    host.querySelector('a')?.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      go();
+    });
   }
 
-  cardWrap.innerHTML = `
-    <a class="b-card-link" href="${escapeHtml(targetHref)}" aria-label="${escapeHtml(title)}">
-      <div class="b-card-poster-wrap">
-        ${poster
-          ? `<img class="b-card-poster" src="${escapeHtml(poster)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" />`
-          : `<div class="b-card-poster b-card-poster-empty">${svgIcon(ICONS.tv, 32)}</div>`
-        }
-        <div class="b-card-badges-top">
-          ${score > 0 ? `<span class="b-pill b-pill-score">${svgIcon(ICONS.star, 12)} ${(score / 10).toFixed(1)}</span>` : '<span></span>'}
-          <span class="b-pill b-pill-rating" data-rating-pill data-mal-id="${escapeHtml(id)}" data-rating-exact="${anime?.rating_exact ? '1' : '0'}" ${ratingLabel ? '' : 'hidden'}><span data-rating-label>${escapeHtml(ratingLabel)}</span></span>
-        </div>
-        <div class="b-card-hover-play">
-          <span class="b-play-orb">${svgIcon(ICONS.play, 26)}</span>
-        </div>
-        <div class="b-card-badges-bottom">
-          <span class="b-card-tags">
-            <span class="b-pill b-pill-dark">${escapeHtml(format)}</span>
-            ${relationBadge ? `<span class="b-pill b-pill-accent">${escapeHtml(relationBadge)}</span>` : ''}
-          </span>
-          ${epBadge ? `<span class="b-pill b-pill-primary">${escapeHtml(epBadge)}</span>` : ''}
-        </div>
-        ${progressPercent > 0 ? `<div class="b-card-progress"><div class="b-card-progress-fill" style="width:${progressPercent}%"></div></div>` : ''}
-      </div>
-      <div class="b-card-meta">
-        <h3 class="b-card-title" title="${escapeHtml(title)}">${escapeHtml(title)}</h3>
-        <p class="b-card-sub">
-          ${opts.subtitle
-            ? escapeHtml(opts.subtitle)
-            : [year, anime?.status === 'RELEASING' ? 'Airing' : (anime?.status === 'NOT_YET_RELEASED' ? 'Upcoming' : 'Finished')].filter(Boolean).join(' · ')
-          }
-        </p>
-      </div>
-    </a>
-  `;
-
-  const img = cardWrap.querySelector('.b-card-poster');
-  if (img && img.tagName === 'IMG') {
+  const img = host.querySelector('img');
+  if (img) {
     if (img.complete) img.classList.add('is-loaded');
     else img.addEventListener('load', () => img.classList.add('is-loaded'), { once: true });
+    // Broken poster: swap in the clover tile instead of leaving a blank frame.
+    img.addEventListener('error', () => {
+      const posterBox = img.closest('.z-card-poster');
+      img.remove();
+      if (posterBox && !posterBox.querySelector('.z-card-poster-empty')) {
+        const empty = document.createElement('div');
+        empty.className = 'z-card-poster-empty';
+        empty.innerHTML = cloverSvg(30);
+        posterBox.prepend(empty);
+      }
+    }, { once: true });
+  }
+  return wrap;
+}
+
+/** Back-compat alias: the same card renders anime and cinema. */
+export const createAnimeCardElement = createCardElement;
+
+export function createCardSkeleton() {
+  const el = document.createElement('article');
+  el.className = 'z-card z-card--skeleton';
+  el.innerHTML = `<span class="z-card-host"><div class="z-skel-poster b-shimmer"></div><div class="z-skel-line b-shimmer"></div></span>`;
+  return el;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Rails (Hulu-style peeking shelves) — arrows are real M3 icon buttons
+// ═══════════════════════════════════════════════════════════════════════════
+export function createRail({ title, subtitle = '', items = [], seeAllHref = '', ranked = false, cardOpts = {}, scope, id = '', className = '' }) {
+  const section = document.createElement('section');
+  section.className = `z-rail${className ? ` ${className}` : ''}`;
+  if (id) section.id = id;
+  section.innerHTML = `
+    <div class="z-rail-head">
+      <div class="z-rail-heading">
+        <h2 class="z-rail-title">${escapeHtml(title)}</h2>
+        ${subtitle ? `<p class="z-rail-sub">${escapeHtml(subtitle)}</p>` : ''}
+      </div>
+      <div class="z-rail-tools">
+        ${seeAllHref ? '<span class="z-rail-seeall"></span>' : ''}
+        <span class="z-rail-arrows">
+          <span class="z-rail-prev"></span>
+          <span class="z-rail-next"></span>
+        </span>
+      </div>
+    </div>
+    <div class="z-rail-track" role="list" tabindex="-1"></div>
+  `;
+
+  if (seeAllHref) {
+    scope.button(section.querySelector('.z-rail-seeall'), {
+      label: 'See all',
+      variant: 'text',
+      size: 'xs',
+      href: seeAllHref
+    });
   }
 
-  return cardWrap;
+  const track = section.querySelector('.z-rail-track');
+  items.forEach((item, i) => {
+    const extra = typeof cardOpts === 'function' ? cardOpts(item, i) : cardOpts;
+    track.appendChild(createCardElement(item, scope, {
+      ...extra,
+      rank: ranked ? i + 1 : undefined
+    }));
+  });
+
+  const scrollBy = (dir) => {
+    const amount = Math.max(240, Math.round((track.clientWidth || 720) * 0.8)) * dir;
+    if (typeof track.scrollBy === 'function') track.scrollBy({ left: amount, behavior: 'smooth' });
+    else track.scrollLeft += amount;
+  };
+
+  scope.button(section.querySelector('.z-rail-prev'), {
+    icon: ICONS.chevronLeft,
+    variant: 'tonal',
+    size: 'xs',
+    title: `Scroll ${title} back`,
+    onclick: () => scrollBy(-1)
+  });
+  scope.button(section.querySelector('.z-rail-next'), {
+    icon: ICONS.chevronRight,
+    variant: 'tonal',
+    size: 'xs',
+    title: `Scroll ${title} forward`,
+    onclick: () => scrollBy(1)
+  });
+
+  const syncArrows = () => {
+    const overflowing = track.scrollWidth > track.clientWidth + 8;
+    section.dataset.overflow = overflowing ? 'true' : 'false';
+    section.dataset.atStart = track.scrollLeft <= 4 ? 'true' : 'false';
+    section.dataset.atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4 ? 'true' : 'false';
+  };
+  track.addEventListener('scroll', syncArrows, { passive: true });
+  requestAnimationFrame(syncArrows);
+  setTimeout(syncArrows, 400);
+
+  return section;
+}
+
+export function createRailSkeleton(title) {
+  const section = document.createElement('section');
+  section.className = 'z-rail z-rail--skeleton';
+  section.innerHTML = `
+    <div class="z-rail-head"><div class="z-rail-heading"><h2 class="z-rail-title">${escapeHtml(title)}</h2></div></div>
+    <div class="z-rail-track">${Array.from({ length: 7 }).map(() => '<div class="z-card z-card--skel"><div class="z-skel-poster b-shimmer"></div></div>').join('')}</div>
+  `;
+  return section;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Small shared building blocks
+// ═══════════════════════════════════════════════════════════════════════════
+/**
+ * Tab bar rendered by m3svelte's VariableTabs (primary tabs with the sliding
+ * indicator). Falls back to plain buttons if the component cannot mount, and
+ * listens on labels as well as the radio change so every environment works.
+ */
+export function mountM3Tabs(target, scope, items, activeValue, onChange) {
+  if (!target) return () => {};
+  target.innerHTML = '';
+  const host = document.createElement('span');
+  host.className = 'z-tabs-host';
+  target.appendChild(host);
+
+  let current = activeValue;
+  const choose = (value) => {
+    if (!value || value === current) return;
+    current = value;
+    onChange?.(value);
+  };
+
+  const fallback = () => {
+    host.innerHTML = '';
+    const row = document.createElement('div');
+    row.className = 'z-tablite';
+    row.setAttribute('role', 'tablist');
+    items.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `z-tablite-btn${item.value === current ? ' is-active' : ''}`;
+      btn.dataset.tab = item.value;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', item.value === current ? 'true' : 'false');
+      btn.textContent = item.name;
+      row.appendChild(btn);
+    });
+    row.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tab]');
+      if (!btn) return;
+      row.querySelectorAll('[data-tab]').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      choose(btn.dataset.tab);
+    });
+    host.appendChild(row);
+  };
+
+  try {
+    scope.mount(VariableTabs, host, {
+      items: items.map((item) => ({ value: item.value, name: item.name })),
+      tab: activeValue,
+      onchange: (e) => {
+        const value = e?.target?.value;
+        if (value) choose(value);
+      }
+    });
+    // Radios are visually hidden; make the visible labels drive them too.
+    host.querySelectorAll('label[for]').forEach((label) => {
+      label.addEventListener('click', () => {
+        const input = host.querySelector(`input[id="${cssEscape(label.getAttribute('for') || '')}"]`);
+        if (input?.value) choose(input.value);
+      });
+    });
+    if (!host.querySelector('label')) fallback();
+  } catch {
+    fallback();
+  }
+
+  return (next) => {
+    current = next;
+    const input = host.querySelector(`input[value="${cssEscape(String(next))}"]`);
+    if (input) input.checked = true;
+    host.querySelectorAll('.z-tablite-btn').forEach((b) => {
+      const on = b.dataset.tab === String(next);
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  };
+}
+
+export function createEmptyState(container, { icon = null, title = '', body = '', actionLabel = '', onAction = null, actionHref = '' } = {}, scope) {
+  container.innerHTML = `
+    <div class="z-empty">
+      <span class="z-empty-icon">${icon ? svgIcon(icon, 30) : cloverSvg(34)}</span>
+      <h2>${escapeHtml(title)}</h2>
+      ${body ? `<p>${escapeHtml(body)}</p>` : ''}
+      <span class="z-empty-action"></span>
+    </div>
+  `;
+  const slot = container.querySelector('.z-empty-action');
+  if (actionLabel && scope) {
+    if (actionHref) scope.button(slot, { label: actionLabel, variant: 'filled', size: 's', href: actionHref });
+    else if (onAction) scope.button(slot, { label: actionLabel, variant: 'filled', size: 's', onclick: onAction });
+  }
+  return container;
+}
+
+export function createChipRow(target, scope, chips, { active = '', onSelect, multi = false } = {}) {
+  target.innerHTML = '';
+  chips.forEach((chip) => {
+    const value = typeof chip === 'string' ? chip : chip.value;
+    const label = typeof chip === 'string' ? chip : chip.label;
+    const sp = document.createElement('span');
+    target.appendChild(sp);
+    scope.chip(sp, {
+      label,
+      variant: 'input',
+      selected: multi ? false : active === value,
+      onclick: () => onSelect?.(value)
+    });
+  });
+}
+
+export function createInfoRow(container, scope, { icon = null, headline = '', supporting = '', trailing = '', href: linkHref = '', onclick = null }) {
+  const host = document.createElement('div');
+  host.className = 'z-info-row';
+  container.appendChild(host);
+  const props = {
+    headline,
+    supporting,
+    lines: supporting ? 2 : 1,
+    leading: icon ? rawSnippet(svgIcon(icon, 22)) : undefined
+  };
+  if (trailing) props.trailing = trailing;
+  if (linkHref) props.href = linkHref;
+  if (onclick) props.onclick = onclick;
+  scope.mount(ListItem, host, props);
+  return host;
+}
+
+export function createLoaderBlock(container, label = 'Loading…', size = 36) {
+  container.innerHTML = `
+    <div class="z-loading-block">
+      <span class="z-loading-mark">${cloverSvg(30)}</span>
+      <p>${escapeHtml(label)}</p>
+    </div>
+  `;
+  return container;
+}
+
+/** Mount a component and tag its rendered root, keeping M3's own classes. */
+export function mountWithClass(scope, Comp, target, props = {}, className = '') {
+  const inst = scope.mount(Comp, target, props);
+  const el = target.querySelector(':scope > .m3-container') || target.querySelector('.m3-container') || target.firstElementChild;
+  if (el && className) {
+    String(className).split(/\s+/).filter(Boolean).forEach((cls) => el.classList.add(cls));
+  }
+  return inst;
+}
+
+export function cssEscape(value) {
+  const str = String(value ?? '');
+  try {
+    if (typeof CSS !== 'undefined' && CSS.escape) return CSS.escape(str);
+  } catch {}
+  return str.replace(/(["\\])/g, '\\$1');
 }
 
 // ───────── Modal Dialog Helper (m3svelte.js Dialog) ─────────

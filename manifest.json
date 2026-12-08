@@ -1,7 +1,7 @@
 {
-  "name": "b-anime",
-  "short_name": "b-anime",
-  "description": "Stream anime in HD with subbed and dubbed episodes on b-anime \u2014 fast, clean Material 3 interface.",
+  "name": "zoobra \u2014 anime, movies & TV",
+  "short_name": "zoobra",
+  "description": "Anime, movies and TV shows in one Material 3 streaming app.",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",

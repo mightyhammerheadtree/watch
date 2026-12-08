@@ -3,8 +3,11 @@
  */
 
 const KEYS = {
-  settings: 'b-anime_settings',
-  history: 'b-anime_watch_history'
+  settings: 'zoobra_settings',
+  history: 'zoobra_watch_history',
+  list: 'zoobra_mylist',
+  movieHistory: 'zoobra_movie_history',
+  onboarded: 'zoobra_onboarded'
 };
 
 // `value` is the highest rating level a visitor allows. Adult (18+) titles
@@ -17,6 +20,8 @@ export const MATURITY_LEVELS = [
 ];
 
 const DEFAULT_SETTINGS = {
+  mode: 'anime',         // 'anime' | 'cinema'
+  layout: 'auto',        // 'auto' | 'desktop' | 'mobile'
   title_lang: 'english', // 'english' | 'romaji' | 'native'
   source_type: 'sub',    // 'sub' | 'dub'
   default_server: 'bee', // 'bee' | 'cloud' | 'adp' | 'mega' | 'zoro' | 'animegg'
@@ -70,13 +75,15 @@ function writeJson(key, val) {
 (function migrateLegacyData() {
   try {
     if (!localStorage.getItem(KEYS.history)) {
-      const oldHist = localStorage.getItem('yayaya_watch_history')
+      const oldHist = localStorage.getItem('b-anime_watch_history')
+        || localStorage.getItem('yayaya_watch_history')
         || localStorage.getItem('animetsu_watch_history')
         || localStorage.getItem('user-watch_history');
       if (oldHist) localStorage.setItem(KEYS.history, oldHist);
     }
     if (!localStorage.getItem(KEYS.settings)) {
-      const oldSettings = localStorage.getItem('yayaya_settings')
+      const oldSettings = localStorage.getItem('b-anime_settings')
+        || localStorage.getItem('yayaya_settings')
         || localStorage.getItem('animetsu_settings');
       if (oldSettings) localStorage.setItem(KEYS.settings, oldSettings);
     }
@@ -112,6 +119,133 @@ export function resetSettings() {
   writeJson(KEYS.settings, currentSettings);
   emit('settings', currentSettings);
   return currentSettings;
+}
+
+// ───────── Mode (anime ↔ cinema) & Layout (desktop / mobile) ─────────
+export const MODES = [
+  { value: 'anime', label: 'Anime', tagline: 'Series, films & simulcasts' },
+  { value: 'cinema', label: 'Movies', tagline: 'Movies & TV shows' }
+];
+
+export function getMode() {
+  return currentSettings.mode === 'cinema' ? 'cinema' : 'anime';
+}
+
+export function setMode(mode) {
+  const next = mode === 'cinema' ? 'cinema' : 'anime';
+  updateSettings({ mode: next });
+  return next;
+}
+
+export function applyMode(mode = getMode()) {
+  try {
+    document.documentElement.dataset.mode = mode;
+    document.body?.setAttribute('data-mode', mode);
+  } catch {}
+}
+
+const MOBILE_QUERY = '(max-width: 860px)';
+
+export function resolveLayout() {
+  const pref = currentSettings.layout;
+  if (pref === 'desktop' || pref === 'mobile') return pref;
+  try {
+    return window.matchMedia(MOBILE_QUERY).matches ? 'mobile' : 'desktop';
+  } catch {
+    return 'desktop';
+  }
+}
+
+export function applyLayout() {
+  const resolved = resolveLayout();
+  try {
+    document.documentElement.dataset.layout = resolved;
+    document.documentElement.dataset.layoutPref = currentSettings.layout;
+  } catch {}
+  return resolved;
+}
+
+export function setLayout(pref) {
+  const next = ['auto', 'desktop', 'mobile'].includes(pref) ? pref : 'auto';
+  updateSettings({ layout: next });
+  applyLayout();
+  return next;
+}
+
+export function needsOnboarding() {
+  try {
+    return localStorage.getItem(KEYS.onboarded) !== '1';
+  } catch {
+    return false;
+  }
+}
+
+export function completeOnboarding(layout) {
+  if (layout === 'mobile' || layout === 'desktop') setLayout(layout);
+  try { localStorage.setItem(KEYS.onboarded, '1'); } catch {}
+  emit('onboarded', getSettings());
+}
+
+export function replayOnboarding() {
+  try { localStorage.removeItem(KEYS.onboarded); } catch {}
+}
+
+// ───────── My List (shared across anime + cinema) ─────────
+export function getMyList() {
+  const list = readJson(KEYS.list, []);
+  return Array.isArray(list) ? list.filter((x) => x && x.id) : [];
+}
+
+export function isInMyList(kind, id) {
+  return getMyList().some((x) => String(x.id) === String(id) && (x.kind || 'anime') === kind);
+}
+
+export function toggleMyList(entry) {
+  const kind = entry?.kind || 'anime';
+  const id = String(entry?.id || '');
+  if (!id) return false;
+  const list = getMyList();
+  const idx = list.findIndex((x) => String(x.id) === id && (x.kind || 'anime') === kind);
+  let added;
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    added = false;
+  } else {
+    list.unshift({
+      kind,
+      id,
+      title: entry.title || '',
+      poster: entry.poster || '',
+      banner: entry.banner || '',
+      year: entry.year || '',
+      format: entry.format || '',
+      score: entry.score || entry.average_score || 0,
+      added: Date.now()
+    });
+    added = true;
+  }
+  writeJson(KEYS.list, list.slice(0, 240));
+  emit('mylist', list);
+  return added;
+}
+
+// ───────── Recently opened cinema titles ─────────
+export function getMovieHistory() {
+  const list = readJson(KEYS.movieHistory, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function pushMovieHistory(entry) {
+  if (!entry?.id) return;
+  const list = getMovieHistory().filter((x) => String(x.id) !== String(entry.id) || x.kind !== entry.kind);
+  list.unshift({ ...entry, viewed: Date.now() });
+  writeJson(KEYS.movieHistory, list.slice(0, 40));
+  emit('movie-history', list);
+}
+
+export function clearMovieHistory() {
+  writeJson(KEYS.movieHistory, []);
+  emit('movie-history', []);
 }
 
 export function getTitle(anime, langOverride) {

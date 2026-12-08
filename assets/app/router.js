@@ -15,10 +15,12 @@ window.__BANIME_BASE__ = basePath;
 
 // Recover GitHub Pages 404 deep-link redirect if present
 try {
-  const saved = sessionStorage.getItem('b-anime_404_path')
+  const saved = sessionStorage.getItem('zoobra_404_path')
+    || sessionStorage.getItem('b-anime_404_path')
     || sessionStorage.getItem('yayaya_404_path')
     || sessionStorage.getItem('animetsu_404_path');
   if (saved) {
+    sessionStorage.removeItem('zoobra_404_path');
     sessionStorage.removeItem('b-anime_404_path');
     sessionStorage.removeItem('yayaya_404_path');
     sessionStorage.removeItem('animetsu_404_path');
@@ -75,6 +77,33 @@ export function parseRoute() {
   }
   if (segs[0] === 'anime' && segs[1]) {
     return { name: 'anime', params: { id: decodeURIComponent(segs[1]) }, query, path: `/anime/${segs[1]}` };
+  }
+  if (segs[0] === 'movies' || segs[0] === 'cinema') {
+    const sub = segs[1] || '';
+    if (sub === 'browse' || sub === 'search') {
+      return { name: 'cinema-browse', params: {}, query, path: '/movies/browse' };
+    }
+    if (sub === 'list' || sub === 'my-list') {
+      return { name: 'cinema-list', params: {}, query, path: '/movies/list' };
+    }
+    if (sub === 'movie' || sub === 'tv') {
+      return { name: 'cinema-title', params: { id: decodeURIComponent(segs[2] || ''), kind: sub }, query, path: `/movies/${sub}/${segs[2] || ''}` };
+    }
+    if (sub === 'title') {
+      return {
+        name: 'cinema-title',
+        params: { id: decodeURIComponent(segs[2] || ''), kind: segs[3] === 'tv' ? 'tv' : 'movie' },
+        query,
+        path: `/movies/title/${segs[2] || ''}/${segs[3] || 'movie'}`
+      };
+    }
+    return { name: 'cinema-home', params: {}, query, path: '/movies' };
+  }
+  if (segs[0] === 'movie' && segs[1]) {
+    return { name: 'cinema-title', params: { id: decodeURIComponent(segs[1]), kind: 'movie' }, query, path: `/movie/${segs[1]}` };
+  }
+  if (segs[0] === 'tv' && segs[1]) {
+    return { name: 'cinema-title', params: { id: decodeURIComponent(segs[1]), kind: 'tv' }, query, path: `/tv/${segs[1]}` };
   }
   if (segs[0] === 'watch' && segs[1]) {
     const ep = segs[2] || query.get('ep') || '1';

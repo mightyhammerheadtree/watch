@@ -66,7 +66,7 @@ import {
 } from './state.js';
 import { href, navigate } from './router.js';
 import { mountPlayer, renderCommentBodyHtml } from './player.js';
-import { setTitle } from './theme.js';
+import { cloverSvg, setTitle } from './theme.js';
 import {
   completeOnboarding,
   getMovieHistory,
@@ -938,7 +938,9 @@ export async function renderAnimePage(container, scope, route) {
         <div class="b-detail-scrim"></div>
         <div class="b-detail-inner">
           <div class="b-detail-poster-wrap">
-            <img class="b-detail-poster" src="${escapeHtml(info.poster || '')}" alt="${escapeHtml(title)}" />
+            ${info.poster
+              ? `<img class="b-detail-poster" src="${escapeHtml(info.poster)}" alt="${escapeHtml(title)}" />`
+              : `<span class="b-detail-poster z-detail-poster-empty">${cloverSvg(42)}</span>`}
           </div>
           <div class="b-detail-info">
             <div class="z-title-badges">

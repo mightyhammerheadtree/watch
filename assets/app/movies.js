@@ -5,8 +5,8 @@
  * the "cinema" mode with TMDB metadata, artwork, trailers, streaming-provider
  * availability and season/episode data.
  *
- * Fetch order: mirror proxy → TMDB direct (browser-side public API key) so a
- * blocked/limited mirror never leaves the page empty. Every call degrades to a
+ * Fetch order: TMDB direct (public browser key) → mirror proxy, so a dead or
+ * blocked mirror never delays the first paint. Every call degrades to a
  * cached payload when the network is unavailable.
  */
 import { resilientFetch } from './engine.js';
@@ -62,14 +62,14 @@ export async function tmdb(path, params = {}, { ttl = 10 * 60 * 1000, force = fa
 
   const attempts = [];
   for (const key of KEYS) {
-    attempts.push(`${PROXY_BASE}${path}?${qs}&api_key=${key}`);
     attempts.push(`${DIRECT_BASE}${path}?${qs}&api_key=${key}`);
+    attempts.push(`${PROXY_BASE}${path}?${qs}&api_key=${key}`);
   }
 
   let lastErr = null;
   for (const url of attempts) {
     try {
-      const res = await resilientFetch(url, { headers: { accept: 'application/json' } }, 8000);
+      const res = await resilientFetch(url, { headers: { accept: 'application/json' } }, 7000);
       if (!res.ok) {
         lastErr = new Error(`TMDB ${res.status}`);
         continue;

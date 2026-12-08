@@ -3077,7 +3077,7 @@ html.z-locked .z-bottom-nav { display: none; }
   margin-top: 0.9rem;
 }
 .z-ep-num-slot { display: contents; }
-.z-ep-num.m3-container {
+.z-ep-num-grid .z-ep-tile.m3-container {
   width: 100%;
   min-width: 0;
   height: 2.75rem;
@@ -3086,12 +3086,19 @@ html.z-locked .z-bottom-nav { display: none; }
   font-weight: 700;
   font-size: 0.88rem;
 }
-.z-ep-num.is-current { background: var(--m3c-primary); color: var(--m3c-on-primary); }
-.z-ep-num.is-watched:not(.is-current) { opacity: 0.7; }
+.z-ep-num-grid .z-ep-tile.is-current { background: var(--m3c-primary); color: var(--m3c-on-primary); }
+.z-ep-num-grid .z-ep-tile.is-watched:not(.is-current) { opacity: 0.7; }
+
+/* Filters collapse behind one button on phones */
+.z-filter-toggle { display: none; }
+html[data-layout="mobile"] .z-filter-toggle { display: inline-flex; }
+html[data-layout="mobile"] .z-filterbar { display: none; }
+html[data-layout="mobile"] .z-filterbar.is-open { display: flex; }
+.z-page-head-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 
 /* Schedule rows: a full-width M3 Card with a time/poster/meta grid inside */
 .z-sched-row, .z-sched-host, .z-sched-card .z-sched-inner { display: block; }
-.z-sched-card.m3-container {
+.z-sched-row .z-sched-card.m3-container {
   display: block;
   width: 100%;
   padding: 0;
@@ -3135,7 +3142,11 @@ html.z-locked .z-bottom-nav { display: none; }
 html[data-layout="mobile"] {
   --z-header-h: 3.6rem;
 }
-html[data-layout="mobile"] .z-header-inner { gap: 0.5rem; padding-inline: 0.8rem; }
+html[data-layout="mobile"] .z-header-inner {
+  gap: 0.5rem;
+  padding-left: max(0.8rem, env(safe-area-inset-left));
+  padding-right: max(0.8rem, env(safe-area-inset-right));
+}
 html[data-layout="mobile"] .z-nav { display: none; }
 html[data-layout="mobile"] .z-search { display: none; }
 html[data-layout="mobile"] .z-mobile-only { display: inline-flex; }
@@ -3144,7 +3155,11 @@ html[data-layout="mobile"] .z-mode-switch .z-mode-btn.m3-container { height: 2.1
 html[data-layout="mobile"] .z-mode-art { width: 1.35rem; height: 1.35rem; border-radius: 6px; }
 html[data-layout="mobile"] .z-brand-name { font-size: 1.08rem; }
 html[data-layout="mobile"] .z-bottom-nav { display: flex; }
-html[data-layout="mobile"] .z-main { padding-inline: 0.8rem; padding-bottom: 5rem; }
+html[data-layout="mobile"] .z-main {
+  padding-left: max(0.8rem, env(safe-area-inset-left));
+  padding-right: max(0.8rem, env(safe-area-inset-right));
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
 html[data-layout="mobile"] .z-page { padding-block: 0.7rem 2rem; }
 html[data-layout="mobile"] .z-hero { min-height: 22rem; border-radius: var(--z-radius); }
 html[data-layout="mobile"] .z-hero-copy { max-width: 100%; padding: 1.05rem; gap: 0.6rem; }
@@ -3203,6 +3218,20 @@ html[data-layout="mobile"] .z-tabs-host label { height: 2.6rem; padding: 0 0.7re
 @media (max-width: 700px) {
   .z-grid { grid-template-columns: repeat(auto-fill, minmax(7.4rem, 1fr)); }
   .z-hero-controls .z-hero-arrows { display: none; }
+}
+
+/* A phone is a phone: even a forced desktop layout falls back to the
+   bottom navigation instead of overflowing the top bar. */
+@media (max-width: 760px) {
+  .z-nav, .z-search { display: none; }
+  .z-mobile-only { display: inline-flex; }
+  .z-mode-switch { margin-left: auto; }
+  .z-bottom-nav { display: flex; }
+  .z-main { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  .z-filterbar { display: none; }
+  .z-filterbar.is-open { display: flex; }
+  .z-filter-toggle { display: inline-flex; }
+  .z-page-head { flex-direction: column; align-items: flex-start; gap: 0.6rem; }
 }
 
 /* ───────── Legacy anime pages aligned with the new shell ───────── */

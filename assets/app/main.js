@@ -87,7 +87,7 @@ function navItems() {
 
 function activeNavId(routeName) {
   if (routeName === 'anime' || routeName === 'watch') return 'browse';
-  if (routeName === 'cinema-title') return 'cinema-home';
+  if (routeName === 'cinema-title') return /\/tv\/[^/]+\/?$/.test(location.pathname) ? 'cinema-tv' : 'cinema-movies';
   if (routeName === 'cinema-browse') {
     const kind = new URLSearchParams(location.search).get('kind') || 'movie';
     return kind === 'tv' ? 'cinema-tv' : 'cinema-movies';
@@ -383,6 +383,8 @@ document.addEventListener('click', (e) => {
   }
 });
 
+let closeMobileSearch = null;
+
 function openMobileSearch() {
   const host = document.getElementById('mobile-search-host');
   if (!host) return;
@@ -403,7 +405,9 @@ function openMobileSearch() {
     scope.destroy();
     host.innerHTML = '';
     document.documentElement.classList.remove('z-sheet-open', 'z-locked');
+    if (closeMobileSearch === close) closeMobileSearch = null;
   };
+  closeMobileSearch = close;
   document.documentElement.classList.add('z-sheet-open', 'z-locked');
   host.querySelector('.z-sheet')?.addEventListener('click', (e) => {
     if (e.target === host.querySelector('.z-sheet')) close();
@@ -502,10 +506,11 @@ function openOnboarding() {
         </span>`
       })),
       onclick: () => {
+        if (onboardScope !== scope) return;
+        onboardScope = null;
         completeOnboarding(choice.value);
         applyLayout();
         scope.destroy();
-        onboardScope = null;
         host.innerHTML = '';
         document.documentElement.classList.remove('z-locked');
         renderChrome();
@@ -562,6 +567,15 @@ function renderRouteError(err) {
 }
 
 onRouteChange(async (route) => {
+  // The saved identity wins on the bare home URL: a cinema visitor reloading
+  // the app lands on the movie home instead of being flipped to anime.
+  if (route.name === 'home' && getMode() === 'cinema') {
+    navigate('/movies', { replace: true });
+    return;
+  }
+  // Any navigation dismisses a full-screen mobile sheet.
+  try { closeMobileSearch?.(); } catch {}
+  closeMobileSearch = null;
   if (searchDropdown) {
     searchDropdown.hidden = true;
     searchDropdown.innerHTML = '';

@@ -193,7 +193,7 @@ export async function renderHomePage(container, scope) {
             <span id="hero-next"></span>
           </span>
           <div class="z-hero-dots">
-            ${spotlights.map((_, i) => `<button type="button" class="z-hero-dot${i === activeSlide ? ' is-active' : ''}" data-slide="${i}" aria-label="Spotlight ${i + 1}"></button>`).join('')}
+            ${spotlights.map((_, i) => `<button type="button" class="z-hero-dot${i === activeSlide ? ' is-active' : ''}" data-slide="${i}" aria-label="Spotlight ${i + 1}" aria-current="${i === activeSlide ? 'true' : 'false'}"></button>`).join('')}
           </div>
         </div>
       </section>
@@ -442,7 +442,9 @@ export async function renderBrowsePage(container, scope, route) {
           <h1>${state.query ? 'Search results' : 'Browse anime'}</h1>
           <p class="z-page-sub" id="browse-status-text">Loading catalog…</p>
         </div>
-        <div class="z-page-head-actions" id="browse-reset-slot"></div>
+        <div class="z-page-head-actions" id="browse-reset-slot">
+          <span class="z-filter-toggle" id="browse-filter-toggle"></span>
+        </div>
       </header>
 
       <section class="z-filterbar" aria-label="Filters">
@@ -634,6 +636,20 @@ export async function renderBrowsePage(container, scope, route) {
     options: yearOptions,
     onchange: (v) => { state.year = v; state.page = 1; runSearch(false); }
   });
+
+  const browseBar = container.querySelector('.z-filterbar');
+  const browseToggleSlot = container.querySelector('#browse-filter-toggle');
+  scope.button(browseToggleSlot, {
+    label: 'Filters',
+    icon: ICONS.tune,
+    variant: 'tonal',
+    size: 'xs',
+    onclick: () => {
+      const open = browseBar.classList.toggle('is-open');
+      browseToggleSlot.querySelector('.m3-container')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+  });
+  browseToggleSlot.querySelector('.m3-container')?.setAttribute('aria-expanded', 'false');
 
   scope.button(container.querySelector('#browse-reset-slot'), {
     label: 'Reset Filters',
@@ -1213,7 +1229,7 @@ export async function renderAnimePage(container, scope, route) {
           variant: isCurrent ? 'filled' : prog.watched ? 'tonal' : 'outlined',
           size: 's',
           title: ep.name || `Episode ${ep.ep_num}`,
-          className: `z-ep-num${isCurrent ? ' is-current' : ''}${prog.watched ? ' is-watched' : ''}`,
+          className: `z-ep-tile${isCurrent ? ' is-current' : ''}${prog.watched ? ' is-watched' : ''}`,
           onclick: () => navigate(href(`/watch/${info.id}/${ep.ep_num}`))
         });
       });

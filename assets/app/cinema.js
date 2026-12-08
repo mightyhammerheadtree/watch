@@ -99,7 +99,7 @@ function mountCinemaHero(host, items, scope) {
             <span class="z-hero-next"></span>
           </span>
           <div class="z-hero-dots">
-            ${items.map((_, i) => `<button type="button" class="z-hero-dot${i === index ? ' is-active' : ''}" data-slide="${i}" aria-label="Featured title ${i + 1}"></button>`).join('')}
+            ${items.map((_, i) => `<button type="button" class="z-hero-dot${i === index ? ' is-active' : ''}" data-slide="${i}" aria-label="Featured title ${i + 1}" aria-current="${i === index ? 'true' : 'false'}"></button>`).join('')}
           </div>
         </div>
       </section>
@@ -289,12 +289,14 @@ export async function renderCinemaBrowsePage(container, scope, route) {
           <h1>${state.query ? 'Search results' : isSeries ? 'TV shows' : 'Movies'}</h1>
           <p class="z-page-sub" id="cine-statustext">Loading…</p>
         </div>
-        <div class="z-page-head-actions" id="cine-head-actions"></div>
+        <div class="z-page-head-actions" id="cine-head-actions">
+          <span class="z-filter-toggle" id="cine-filter-toggle"></span>
+        </div>
       </header>
 
       <nav class="z-tabs" id="cine-kind-tabs" aria-label="Content type"></nav>
 
-      <section class="z-filterbar" aria-label="Filters">
+      <section class="z-filterbar" id="cine-filterbar" aria-label="Filters">
         <div class="z-filter" id="cine-genre"></div>
         <div class="z-filter" id="cine-sort"></div>
         <div class="z-filter" id="cine-year"></div>
@@ -365,6 +367,20 @@ export async function renderCinemaBrowsePage(container, scope, route) {
     options: years,
     onchange: (value) => updateQuery({ year: value })
   });
+
+  const cineBar = $(container, '#cine-filterbar');
+  const cineToggleSlot = $(container, '#cine-filter-toggle');
+  scope.button(cineToggleSlot, {
+    label: 'Filters',
+    icon: ICONS.tune,
+    variant: 'tonal',
+    size: 'xs',
+    onclick: () => {
+      const open = cineBar.classList.toggle('is-open');
+      cineToggleSlot.querySelector('.m3-container')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+  });
+  cineToggleSlot.querySelector('.m3-container')?.setAttribute('aria-expanded', 'false');
 
   const hasFilters = Boolean(state.genre || state.year || state.sort !== 'popular' || state.query);
   scope.button($(container, '#cine-reset'), {

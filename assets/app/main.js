@@ -146,6 +146,7 @@ function switchMode(next) {
   applyMode(next);
   clearSearch();
   renderChrome();
+  mountHeaderSearch();
   navigate(next === 'cinema' ? '/movies' : '/');
 }
 

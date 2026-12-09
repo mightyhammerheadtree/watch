@@ -1,18 +1,13 @@
 /**
- * b-anime — Reactive State, Settings & Watch History
+ * b-anime playback preferences and local watch history
  */
 
 const KEYS = {
-  settings: 'zoobra_settings',
-  history: 'zoobra_watch_history',
-  movieHistory: 'zoobra_movie_history',
-  onboarded: 'zoobra_onboarded'
+  settings: 'b-anime_settings',
+  history: 'b-anime_watch_history',
 };
 
 const DEFAULT_SETTINGS = {
-  mode: 'anime',         // 'anime' | 'cinema'
-  layout: 'auto',        // 'auto' | 'desktop' | 'mobile'
-  title_lang: 'english', // 'english' | 'romaji' | 'native'
   source_type: 'sub',    // 'sub' | 'dub'
   default_server: 'bee', // see STREAM_SERVERS
   autoplay: true,
@@ -23,23 +18,6 @@ const DEFAULT_SETTINGS = {
   pause_history: false,
   hide_spoilers: true
 };
-
-const listeners = new Map(); // topic -> Set<fn>
-
-export function subscribe(topic, fn) {
-  if (!listeners.has(topic)) listeners.set(topic, new Set());
-  listeners.get(topic).add(fn);
-  return () => listeners.get(topic)?.delete(fn);
-}
-
-function emit(topic, payload) {
-  const set = listeners.get(topic);
-  if (set) {
-    for (const fn of set) {
-      try { fn(payload); } catch (e) { console.error('[state]', e); }
-    }
-  }
-}
 
 function readJson(key, fallback) {
   try {
@@ -63,14 +41,14 @@ function writeJson(key, val) {
 (function migrateLegacyData() {
   try {
     if (!localStorage.getItem(KEYS.history)) {
-      const oldHist = localStorage.getItem('b-anime_watch_history')
+      const oldHist = localStorage.getItem('zoobra_watch_history')
         || localStorage.getItem('yayaya_watch_history')
         || localStorage.getItem('animetsu_watch_history')
         || localStorage.getItem('user-watch_history');
       if (oldHist) localStorage.setItem(KEYS.history, oldHist);
     }
     if (!localStorage.getItem(KEYS.settings)) {
-      const oldSettings = localStorage.getItem('b-anime_settings')
+      const oldSettings = localStorage.getItem('zoobra_settings')
         || localStorage.getItem('yayaya_settings')
         || localStorage.getItem('animetsu_settings');
       if (oldSettings) localStorage.setItem(KEYS.settings, oldSettings);
@@ -85,6 +63,9 @@ let currentSettings = (() => {
   // Drop legacy theme/density keys if present in migrated settings
   delete merged.theme;
   delete merged.density;
+  delete merged.mode;
+  delete merged.layout;
+  delete merged.title_lang;
   if (!['bee', 'kissa', 'animegg', 'mega', 'zoro'].includes(merged.default_server)) {
     merged.default_server = 'bee';
   }
@@ -107,123 +88,20 @@ export function getSettings() {
 export function updateSettings(patch) {
   currentSettings = { ...currentSettings, ...patch };
   writeJson(KEYS.settings, currentSettings);
-  emit('settings', currentSettings);
   return currentSettings;
-}
-
-export function resetSettings() {
-  currentSettings = { ...DEFAULT_SETTINGS };
-  writeJson(KEYS.settings, currentSettings);
-  emit('settings', currentSettings);
-  return currentSettings;
-}
-
-// ───────── Mode (anime ↔ cinema) & Layout (desktop / mobile) ─────────
-export const MODES = [
-  { value: 'anime', label: 'Anime', tagline: 'Series, films & simulcasts' },
-  { value: 'cinema', label: 'Movies', tagline: 'Movies & TV shows' }
-];
-
-export function getMode() {
-  return currentSettings.mode === 'cinema' ? 'cinema' : 'anime';
-}
-
-export function setMode(mode) {
-  const next = mode === 'cinema' ? 'cinema' : 'anime';
-  updateSettings({ mode: next });
-  return next;
-}
-
-export function applyMode(mode = getMode()) {
-  try {
-    document.documentElement.dataset.mode = mode;
-    document.body?.setAttribute('data-mode', mode);
-  } catch {}
-}
-
-const MOBILE_QUERY = '(max-width: 860px)';
-
-export function resolveLayout() {
-  const pref = currentSettings.layout;
-  if (pref === 'desktop' || pref === 'mobile') return pref;
-  try {
-    return window.matchMedia(MOBILE_QUERY).matches ? 'mobile' : 'desktop';
-  } catch {
-    return 'desktop';
-  }
-}
-
-export function applyLayout() {
-  const resolved = resolveLayout();
-  try {
-    document.documentElement.dataset.layout = resolved;
-    document.documentElement.dataset.layoutPref = currentSettings.layout;
-  } catch {}
-  return resolved;
-}
-
-export function setLayout(pref) {
-  const next = ['auto', 'desktop', 'mobile'].includes(pref) ? pref : 'auto';
-  updateSettings({ layout: next });
-  applyLayout();
-  return next;
-}
-
-export function needsOnboarding() {
-  try {
-    return localStorage.getItem(KEYS.onboarded) !== '1';
-  } catch {
-    return false;
-  }
-}
-
-export function completeOnboarding(layout) {
-  if (layout === 'mobile' || layout === 'desktop') setLayout(layout);
-  try { localStorage.setItem(KEYS.onboarded, '1'); } catch {}
-  emit('onboarded', getSettings());
-}
-
-export function replayOnboarding() {
-  try { localStorage.removeItem(KEYS.onboarded); } catch {}
-}
-
-// ───────── Recently opened cinema titles ─────────
-export function getMovieHistory() {
-  const list = readJson(KEYS.movieHistory, []);
-  return Array.isArray(list) ? list : [];
-}
-
-export function pushMovieHistory(entry) {
-  if (!entry?.id) return;
-  const list = getMovieHistory().filter((x) => String(x.id) !== String(entry.id) || x.kind !== entry.kind);
-  list.unshift({ ...entry, viewed: Date.now() });
-  writeJson(KEYS.movieHistory, list.slice(0, 40));
-  emit('movie-history', list);
-}
-
-export function clearMovieHistory() {
-  writeJson(KEYS.movieHistory, []);
-  emit('movie-history', []);
 }
 
 export function getTitle(anime, langOverride) {
   if (!anime) return 'Untitled';
-  const t = anime.title;
-  if (typeof t === 'string') return t || 'Untitled';
+  const title = anime.title;
+  if (typeof title === 'string') return title || 'Untitled';
   const lang = langOverride || currentSettings.title_lang || 'english';
-  const en = t?.english || t?.romaji || t?.user_preferred || t?.userPreferred || t?.native || anime.name || 'Untitled';
-  const ro = t?.romaji || t?.english || t?.user_preferred || t?.userPreferred || t?.native || anime.name || 'Untitled';
-  const na = t?.native || t?.romaji || t?.english || anime.name || 'Untitled';
-  if (lang === 'romaji') return ro;
-  if (lang === 'native') return na;
+  const en = title?.english || title?.romaji || title?.user_preferred || title?.userPreferred || title?.native || anime.name || 'Untitled';
+  const romaji = title?.romaji || title?.english || title?.user_preferred || title?.userPreferred || title?.native || anime.name || 'Untitled';
+  const native = title?.native || title?.romaji || title?.english || anime.name || 'Untitled';
+  if (lang === 'romaji') return romaji;
+  if (lang === 'native') return native;
   return en;
-}
-
-export function getAltTitle(anime) {
-  if (!anime || typeof anime.title !== 'object') return '';
-  const primary = getTitle(anime);
-  const candidates = [anime.title.romaji, anime.title.english, anime.title.native].filter(Boolean);
-  return candidates.find((c) => c.toLowerCase() !== primary.toLowerCase()) || '';
 }
 
 // ───────── Maturity Ratings ─────────
@@ -267,7 +145,7 @@ export function maturityLabel(anime) {
   return (isMovie ? MOVIE_LABELS : TV_LABELS)[level] || '';
 }
 
-/** Cinema rows and anime shelves share one list shape. */
+/** Normalize list-shaped catalogue responses. */
 export function asList(list) {
   return Array.isArray(list) ? list : [];
 }
@@ -277,6 +155,36 @@ export function getHistory() {
   const list = readJson(KEYS.history, []);
   if (!Array.isArray(list)) return [];
   return list.filter((x) => x && (x.anime_id || x.id));
+}
+
+/** Import compact, tab-separated B-ANIME-HISTORY v1 records. Each row is:
+ * anime id, episode number, minute offset, and provider id. Existing titles
+ * and artwork are retained when rows merge with local history.
+ */
+export function importHistoryText(text) {
+  const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+  if (lines[0]?.trim() !== 'B-ANIME-HISTORY\t1') throw new Error('Unsupported history file format');
+  const merged = getHistory();
+  let imported = 0;
+  for (const line of lines.slice(2)) {
+    const [idRaw, episodeRaw, minuteRaw, serverRaw] = line.split('\t');
+    const id = String(idRaw || '').trim();
+    const episode = Math.floor(Number(episodeRaw));
+    const minute = Math.floor(Number(minuteRaw));
+    const server = String(serverRaw || 'bee').trim();
+    if (!/^\d+$/.test(id) || episode < 1 || minute < 0 || !['bee', 'kissa', 'animegg', 'mega', 'zoro'].includes(server)) continue;
+    const at = merged.findIndex((entry) => String(entry.anime_id || entry.id) === id);
+    const old = at >= 0 ? merged.splice(at, 1)[0] : {};
+    const progress = minute * 60;
+    const key = String(episode);
+    const eps = { ...(old.eps || {}), [key]: { ...(old.eps?.[key] || {}), progress, minute, duration: old.eps?.[key]?.duration || old.duration || 1440, server, watched: false } };
+    merged.unshift({ ...old, id, anime_id: id, ep_num: episode, minute, progress, server, duration: old.duration || 1440, eps, updated_at: new Date().toISOString() });
+    imported += 1;
+  }
+  const capped = merged.slice(0, 500);
+  writeJson(KEYS.history, capped);
+  try { localStorage.setItem('user-watch_history', JSON.stringify(capped)); } catch {}
+  return { imported };
 }
 
 export function getHistoryEntry(animeId) {
@@ -293,25 +201,28 @@ export function getEpisodeProgress(animeId, epNum) {
     return {
       progress: Number(epData.progress) || 0,
       duration: Number(epData.duration) || 1440,
-      watched: Boolean(epData.watched)
+      watched: Boolean(epData.watched),
+      server: epData.server || entry.server || 'bee'
     };
   }
   if (Number(entry.ep_num) === Number(epNum)) {
     const prog = Number(entry.progress) || 0;
     const dur = Number(entry.duration) || 1440;
-    return { progress: prog, duration: dur, watched: dur > 0 && (prog / dur) >= 0.85 };
+    return { progress: prog, duration: dur, watched: dur > 0 && (prog / dur) >= 0.85, server: entry.server || 'bee' };
   }
-  return { progress: 0, duration: 1440, watched: false };
+  return { progress: 0, duration: 1440, watched: false, server: entry.server || 'bee' };
 }
 
-export function saveWatchProgress(animeOrId, epNum, timeSec, durationSec = 1440, isComplete = false) {
+export function saveWatchProgress(animeOrId, epNum, timeSec, durationSec = 1440, isComplete = false, server = 'bee') {
   if (currentSettings.pause_history) return;
   const animeObj = typeof animeOrId === 'object' && animeOrId !== null ? animeOrId : null;
   const animeId = String(animeObj ? (animeObj.id || animeObj.anime_id || animeObj.mal_id) : animeOrId || '').trim();
   if (!animeId) return;
 
   const safeEp = Math.max(1, Number(epNum) || 1);
-  const time = Math.max(0, Math.round(Number(timeSec) || 0));
+  const rawTime = Math.max(0, Math.floor(Number(timeSec) || 0));
+  const minute = Math.floor(rawTime / 60);
+  const time = minute * 60;
   const dur = Math.max(60, Math.round(Number(durationSec) || 1440));
   const isWatched = Boolean(isComplete || (dur > 0 && time / dur >= 0.85));
 
@@ -331,8 +242,14 @@ export function saveWatchProgress(animeOrId, epNum, timeSec, durationSec = 1440,
 
   const eps = { ...(existing?.eps || {}) };
   const prevEp = eps[String(safeEp)];
+  const safeServer = ['bee', 'kissa', 'animegg', 'mega', 'zoro'].includes(String(server)) ? String(server) : (existing?.server || 'bee');
+  // Player callbacks can fire every few seconds; persist only on minute, episode,
+  // or server changes. This keeps localStorage writes predictable.
+  if (existing && Number(existing.ep_num) === safeEp && Number(existing.minute ?? Math.floor((Number(existing.progress) || 0) / 60)) === minute && existing.server === safeServer && !isComplete) return;
   eps[String(safeEp)] = {
     progress: time,
+    minute,
+    server: safeServer,
     duration: dur,
     watched: Boolean(prevEp?.watched || isWatched)
   };
@@ -351,6 +268,8 @@ export function saveWatchProgress(animeOrId, epNum, timeSec, durationSec = 1440,
     format: animeObj?.format || existing?.format || 'TV',
     total_eps: animeObj?.total_eps || existing?.total_eps || 0,
     progress: time,
+    minute,
+    server: safeServer,
     duration: dur,
     eps,
     updated_at: new Date().toISOString(),
@@ -361,21 +280,4 @@ export function saveWatchProgress(animeOrId, epNum, timeSec, durationSec = 1440,
   const capped = list.slice(0, 60);
   writeJson(KEYS.history, capped);
   try { localStorage.setItem('user-watch_history', JSON.stringify(capped)); } catch {}
-  emit('history', capped);
-}
-
-export function removeHistoryItem(animeId) {
-  const target = String(animeId);
-  const filtered = getHistory().filter((x) => String(x.anime_id || x.id) !== target);
-  writeJson(KEYS.history, filtered);
-  try { localStorage.setItem('user-watch_history', JSON.stringify(filtered)); } catch {}
-  emit('history', filtered);
-}
-
-export function clearHistory() {
-  localStorage.removeItem(KEYS.history);
-  localStorage.removeItem('user-watch_history');
-  localStorage.removeItem('yayaya_watch_history');
-  localStorage.removeItem('animetsu_watch_history');
-  emit('history', []);
 }

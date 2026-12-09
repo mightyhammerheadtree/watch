@@ -2,26 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>zoobra</title>
+    <title>b-anime</title>
     <script>
       // GitHub Pages SPA deep-link recovery.
-      // Bounces missing routes back to the app root and restores the route via sessionStorage.
       (function () {
         try {
-          var prev = sessionStorage.getItem("zoobra_404_path") || sessionStorage.getItem("b-anime_404_path");
-          var save, target;
-          if (prev) {
-            save = prev;
-            target = location.origin + "/";
-          } else {
-            save = location.pathname + location.search + location.hash;
-            var seg = location.pathname.split("/").filter(Boolean)[0];
-            target = location.origin + "/" + (seg ? seg + "/" : "");
-          }
-          sessionStorage.setItem("zoobra_404_path", save);
+          var saved = sessionStorage.getItem('b-anime_404_path') || sessionStorage.getItem('zoobra_404_path');
+          var path = saved || (location.pathname + location.search + location.hash);
+          var firstSegment = location.pathname.split('/').filter(Boolean)[0];
+          var target = location.origin + '/' + (saved ? '' : (firstSegment ? firstSegment + '/' : ''));
+          sessionStorage.setItem('b-anime_404_path', path);
           location.replace(target);
-        } catch (e) {
-          location.replace(location.origin + "/");
+        } catch (error) {
+          location.replace(location.origin + '/');
         }
       })();
     </script>

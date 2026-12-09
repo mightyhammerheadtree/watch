@@ -1,73 +1,21 @@
-/**
- * zoobra — anime views (Home, Browse, Schedule, Details, Watch, History, Settings)
- * Built natively with m3svelte.js components & Material 3 dark tokens.
- */
+/** b-anime anime search, details, and playback pages built with m3svelte.js. */
 import {
-  Card,
-  M3,
-  childrenMountSnippet,
-  createAnimeCardElement,
-  createCardElement,
-  createCardSkeleton,
-  createEmptyState,
-  createScope,
-  escapeHtml,
-  formatDuration,
-  mountM3Tabs,
-  mountWithClass,
-  openM3Dialog,
-  rawSnippet,
-  timeAgo,
-  toast
+  Card, M3, childrenMountSnippet, createAnimeCardElement, createEmptyState,
+  createScope, escapeHtml, formatDuration, mountM3Tabs, mountWithClass,
+  openM3Dialog, rawSnippet, timeAgo, toast
 } from './ui.js';
 import {
-  BROWSE_GENRES,
-  STREAM_SERVERS,
-  clearEngineCache,
-  deleteThread,
-  getAnimeEpisodes,
-  getAnimeInfo,
-  getDownloadLinks,
-  getEpisodeThreads,
-  getEpisodeViews,
-  getHome,
-  getReaction,
-  getSchedule,
-  getServers,
-  postThread,
-  resolveStream,
-  searchAnime,
-  searchGifs,
-  toggleReaction
+  BROWSE_GENRES, STREAM_SERVERS, deleteThread, getAnimeEpisodes, getAnimeInfo,
+  getDownloadLinks, getEpisodeThreads, getEpisodeViews, getReaction, getServers,
+  postThread, resolveStream, searchAnime, searchGifs, toggleReaction
 } from './engine.js';
 import {
-  clearHistory,
-  asList,
-  getAltTitle,
-  getEpisodeProgress,
-  getHistory,
-  getHistoryEntry,
-  getSettings,
-  getTitle,
-  maturityLabel,
-  removeHistoryItem,
-  resetSettings,
-  subscribe,
-  updateSettings
+  asList, getEpisodeProgress, getHistoryEntry, getSettings, getTitle,
+  maturityLabel, updateSettings
 } from './state.js';
 import { href, navigate } from './router.js';
 import { mountPlayer, renderCommentBodyHtml } from './player.js';
 import { setTitle } from './theme.js';
-import {
-  completeOnboarding,
-  getMovieHistory,
-  getMode,
-  replayOnboarding,
-  setLayout,
-  setMode,
-  applyLayout,
-  applyMode
-} from './state.js';
 
 const { ConnectedButtons } = M3;
 
@@ -83,691 +31,79 @@ function mountTabBar(navEl, items, activeValue, onChange, scope) {
 // ═══════════════════════════════════════════════════════════════════════════
 // 1. HOME VIEW
 // ═══════════════════════════════════════════════════════════════════════════
-export async function renderHomePage(container, scope) {
-  setDocTitle('');
-  container.innerHTML = `
-    <div class="z-page z-home">
-      <div id="home-hero"><section class="z-hero-skeleton b-shimmer"></section></div>
-
-      <section class="b-section" id="home-continue" hidden>
-        <div class="b-section-head">
-          <h2>Continue watching</h2>
-          <a class="z-link" href="${href('/history')}">History</a>
-        </div>
-        <div class="z-grid" id="home-continue-grid"></div>
-      </section>
-
-      <section class="b-section">
-        <div class="b-section-head"><h2>Discover</h2></div>
-        <nav class="z-tabs" id="home-tabs" aria-label="Discover shelves"></nav>
-        <div class="z-grid" id="home-grid" aria-live="polite"></div>
-      </section>
-    </div>
-  `;
-
-  const heroHost = container.querySelector('#home-hero');
-  const tabsHost = container.querySelector('#home-tabs');
-  const grid = container.querySelector('#home-grid');
-  for (let i = 0; i < 12; i += 1) grid.appendChild(createCardSkeleton());
-  const continueSection = container.querySelector('#home-continue');
-  const continueGrid = container.querySelector('#home-continue-grid');
-
-  // ── Spotlight: one calm hero card, dots only, no arrow clutter ──
-  let heroScope = null;
-  let activeSlide = 0;
-  let heroPaused = false;
-  let spotlights = [];
-
-  const renderHeroSlide = (idx) => {
-    if (!spotlights.length || scope.destroyed) return;
-    activeSlide = (idx + spotlights.length) % spotlights.length;
-    const item = spotlights[activeSlide];
-    heroScope?.destroy();
-    heroScope = createScope();
-
-    const title = getTitle(item);
-    const desc = item.description || 'Every episode in HD, subbed and dubbed, ready when you are.';
-    const hist = getHistoryEntry(item.id);
-    const watchEp = hist?.ep_num || 1;
-    const ratingLabel = maturityLabel(item);
-    const meta = [
-      item.average_score ? `${(item.average_score / 10).toFixed(1)}` : '',
-      item.format || 'TV',
-      item.year ? String(item.year) : '',
-      item.total_eps ? `${item.total_eps} eps` : ''
-    ].filter(Boolean);
-
-    heroHost.className = 'z-hero-host';
-    heroHost.innerHTML = `
-      <section class="z-hero" aria-roledescription="carousel">
-        <div class="z-hero-art" style="background-image:url('${escapeHtml(item.banner || item.poster || '')}')"></div>
-        <div class="z-hero-scrim"></div>
-        <div class="z-hero-copy">
-          ${item.clear_logo
-            ? `<h1 class="z-hero-title"><img class="z-hero-logo" src="${escapeHtml(item.clear_logo)}" alt="${escapeHtml(title)}" /></h1>`
-            : `<h1 class="z-hero-title">${escapeHtml(title)}</h1>`}
-          <div class="z-hero-meta">
-            ${meta.map((m) => `<span>${escapeHtml(m)}</span>`).join('')}
-            <span ${ratingLabel ? '' : 'hidden'}>${escapeHtml(ratingLabel)}</span>
-          </div>
-          <p class="z-hero-desc">${escapeHtml(desc)}</p>
-          <div class="z-hero-actions">
-            <span id="hero-watch"></span>
-            <span id="hero-details"></span>
-          </div>
-        </div>
-        <div class="z-hero-controls">
-          <div class="z-hero-dots">
-            ${spotlights.map((_, i) => `<button type="button" class="z-hero-dot${i === activeSlide ? ' is-active' : ''}" data-slide="${i}" aria-label="Spotlight ${i + 1}" aria-current="${i === activeSlide ? 'true' : 'false'}"></button>`).join('')}
-          </div>
-        </div>
-      </section>
-    `;
-
-    heroScope.button(heroHost.querySelector('#hero-watch'), {
-      label: hist ? `Resume ep ${watchEp}` : 'Watch now',
-      variant: 'filled',
-      size: 'm',
-      href: href(`/watch/${item.id}/${watchEp}`)
-    });
-
-    heroScope.button(heroHost.querySelector('#hero-details'), {
-      label: 'Details',
-      variant: 'outlined',
-      size: 'm',
-      href: href(`/anime/${item.id}`)
-    });
-
-    heroHost.querySelectorAll('[data-slide]').forEach((dot) => {
-      dot.addEventListener('click', () => renderHeroSlide(Number(dot.dataset.slide)));
-    });
-  };
-
-  heroHost.addEventListener('mouseenter', () => { heroPaused = true; });
-  heroHost.addEventListener('mouseleave', () => { heroPaused = false; });
-  const heroTimer = setInterval(() => {
-    if (!heroPaused && spotlights.length > 1) renderHeroSlide(activeSlide + 1);
-  }, 10000);
-  scope.onCleanup(() => {
-    clearInterval(heroTimer);
-    heroScope?.destroy();
-  });
-
-  // ── Continue watching: one compact grid, not a shelf ──
-  const renderContinue = () => {
-    if (scope.destroyed) return;
-    const hist = getHistory().slice(0, 8);
-    if (!hist.length) {
-      continueSection.hidden = true;
-      continueGrid.innerHTML = '';
-      return;
-    }
-    continueSection.hidden = false;
-    continueGrid.innerHTML = '';
-    hist.forEach((h) => {
-      const pct = h.duration > 0 && h.progress > 0
-        ? Math.min(100, Math.round((h.progress / h.duration) * 100))
-        : 0;
-      continueGrid.appendChild(createCardElement({
-        id: String(h.anime_id || h.id),
-        title: h.title_obj || h.title || 'Untitled',
-        poster: h.img || h.poster || '',
-        banner: h.banner || '',
-        format: h.format || 'TV',
-        ep_num: h.ep_num || 1
-      }, scope, {
-        watchDirect: true,
-        epNum: h.ep_num || 1,
-        epBadge: `EP ${h.ep_num || 1}`,
-        progressPercent: pct
-      }));
-    });
-  };
-  const unsubHistory = subscribe('history', renderContinue);
-  scope.onCleanup(unsubHistory);
-  renderContinue();
-
-  // ── Discover: tabs, one grid at a time (the old b-anime rhythm) ──
-  let shelves = [];
-  let activeShelf = '';
-  let tabsCleanup = null;
-
-  const renderShelf = (key) => {
-    if (scope.destroyed) return;
-    const shelf = shelves.find((s) => s.value === key) || shelves[0];
-    if (!shelf) {
-      grid.innerHTML = '';
-      createEmptyState(grid, {
-        title: 'Nothing here yet',
-        body: 'The catalogue did not return anything for this shelf.'
-      }, scope);
-      return;
-    }
-    activeShelf = shelf.value;
-    grid.innerHTML = '';
-    shelf.items.slice(0, 18).forEach((item) => {
-      grid.appendChild(createCardElement(item, scope));
-    });
-  };
-
-  const renderTabs = () => {
-    tabsCleanup?.();
-    tabsCleanup = mountTabBar(tabsHost, shelves.map((s) => ({ value: s.value, name: s.name })), activeShelf, renderShelf, scope);
-    tabsHost.hidden = shelves.length < 2;
-  };
-
-  try {
-    const homeData = await getHome();
-    if (scope.destroyed) return;
-
-    const shelf = (key) => asList(homeData[key] || []);
-    const trending = shelf('trending');
-    const seasonal = shelf('seasonal');
-    const top = shelf('top');
-    const popular = shelf('popular');
-    const upcoming = shelf('upcoming');
-
-    shelves = [
-      { value: 'trending', name: 'Trending', items: trending },
-      { value: 'top', name: 'Top rated', items: top },
-      { value: 'seasonal', name: 'This season', items: seasonal },
-      { value: 'popular', name: 'Popular', items: popular },
-      { value: 'upcoming', name: 'Upcoming', items: upcoming }
-    ].filter((s) => s.items.length);
-
-    activeShelf = shelves[0]?.value || '';
-    renderTabs();
-    renderShelf(activeShelf);
-
-    spotlights = asList(trending.length ? trending : popular).slice(0, 6);
-    if (spotlights.length) renderHeroSlide(0);
-    else heroHost.innerHTML = '';
-  } catch {
-    if (scope.destroyed) return;
-    heroHost.innerHTML = '';
-    tabsHost.hidden = true;
-    grid.innerHTML = '';
-    createEmptyState(grid, {
-      title: 'Could not reach the anime catalogue',
-      body: 'Kitsu is not answering right now. Try again or switch to Movies.',
-      actionLabel: 'Retry',
-      onAction: () => navigate(href('/'))
-    }, scope);
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 2. BROWSE & ADVANCED SEARCH VIEW
-// ═══════════════════════════════════════════════════════════════════════════
 export async function renderBrowsePage(container, scope, route) {
-  const q = route.query;
-  const state = {
-    query: q.get('q') || q.get('query') || '',
-    sort: q.get('sort') || 'POPULARITY_DESC',
-    format: q.get('format') || '',
-    status: q.get('status') || '',
-    season: q.get('season') || '',
-    year: q.get('year') || '',
-    genres: (q.get('genres') || '').split(',').map((s) => s.trim()).filter(Boolean),
-    page: 1
-  };
-
-  setDocTitle(state.query ? `Search "${state.query}"` : 'Browse Anime');
-
-  const curYear = new Date().getFullYear();
-  const yearOptions = [{ value: '', text: 'Any Year' }];
-  for (let y = curYear + 1; y >= 1980; y--) {
-    yearOptions.push({ value: String(y), text: String(y) });
-  }
-
+  const state = { query: route.query.get('q') || '', genres: (route.query.get('genres') || '').split(',').filter(Boolean), page: 1 };
+  setDocTitle(state.query ? `Search “${state.query}”` : 'Search Anime');
   container.innerHTML = `
-    <div class="b-page b-browse-page">
-      <header class="z-page-head">
-        <div>
-          <p class="z-eyebrow">${state.query ? 'Search' : 'Catalogue'}</p>
-          <h1>${state.query ? 'Search results' : 'Browse anime'}</h1>
-          <p class="z-page-sub" id="browse-status-text">Loading catalog…</p>
-        </div>
-        <div class="z-page-head-actions" id="browse-reset-slot">
-          <span class="z-filter-toggle" id="browse-filter-toggle"></span>
-        </div>
-      </header>
-
-      <section class="z-filterbar" aria-label="Filters">
-        <div class="b-filter-selects">
-          <div id="browse-sort"></div>
-          <div id="browse-format"></div>
-          <div id="browse-status"></div>
-          <div id="browse-season"></div>
-          <div id="browse-year"></div>
-        </div>
-        <div class="z-chip-row" id="browse-genres"></div>
-      </section>
-
-      <div class="z-grid" id="browse-grid" style="margin-top:1.35rem"></div>
-      <div class="z-loadmore" id="browse-more-wrap" hidden>
-        <span id="browse-more-btn"></span>
-      </div>
-    </div>
-  `;
-
-  let resultsScope = null;
+    <div class="b-page b-search-page">
+      <div class="b-search-intro"><p class="b-eyebrow">Anime catalogue</p><h1>${state.query ? `Results for “${escapeHtml(state.query)}”` : 'Find an anime'}</h1><p class="b-muted" id="search-status">${state.query ? 'Searching…' : 'Search by title, or choose a genre to explore.'}</p></div>
+      <div class="b-search-genres" id="search-genres" aria-label="Anime genres"></div>
+      <div class="z-grid b-search-results" id="search-results" aria-live="polite"></div>
+      <div class="b-search-more" id="search-more" hidden><button type="button" class="b-search-more-button">Load more</button></div>
+    </div>`;
+  const grid = container.querySelector('#search-results');
+  const status = container.querySelector('#search-status');
+  const more = container.querySelector('#search-more');
+  const genresHost = container.querySelector('#search-genres');
+  let seq = 0;
   let genreScope = null;
-  let debounceTimer = null;
-  let fetchSeq = 0;
+  let resultScope = null;
+  let busy = false;
+  let inFlight = 0;
 
-  const syncUrl = () => {
+  const syncAddress = () => {
     const params = new URLSearchParams();
-    if (state.query.trim()) params.set('q', state.query.trim());
-    if (state.sort && state.sort !== 'POPULARITY_DESC') params.set('sort', state.sort);
-    if (state.format) params.set('format', state.format);
-    if (state.status) params.set('status', state.status);
-    if (state.season) params.set('season', state.season);
-    if (state.year) params.set('year', state.year);
+    if (state.query) params.set('q', state.query);
     if (state.genres.length) params.set('genres', state.genres.join(','));
-    const qs = params.toString();
-    history.replaceState(null, '', href(`/browse${qs ? `?${qs}` : ''}`));
+    const next = `/browse${params.toString() ? `?${params}` : ''}`;
+    history.replaceState(null, '', href(next));
   };
-
-  const renderGenreChips = () => {
+  const renderGenres = () => {
     genreScope?.destroy();
     genreScope = createScope();
-    const wrap = container.querySelector('#browse-genres');
-    wrap.innerHTML = '';
-    BROWSE_GENRES.forEach((g) => {
-      const selected = state.genres.some((x) => x.toLowerCase() === g.toLowerCase());
+    genresHost.innerHTML = '';
+    BROWSE_GENRES.forEach((genre) => {
       const slot = document.createElement('span');
-      wrap.appendChild(slot);
-      genreScope.chip(slot, {
-        label: g,
-        variant: 'input',
-        selected,
-        onclick: () => {
-          if (selected) {
-            state.genres = state.genres.filter((x) => x.toLowerCase() !== g.toLowerCase());
-          } else {
-            state.genres = [...state.genres, g];
-          }
-          state.page = 1;
-          renderGenreChips();
-          runSearch(false);
-        }
-      });
+      genresHost.appendChild(slot);
+      genreScope.chip(slot, { label: genre, variant: 'input', selected: state.genres.includes(genre), onclick: () => {
+        state.genres = state.genres.includes(genre) ? state.genres.filter((item) => item !== genre) : [...state.genres, genre];
+        state.page = 1; syncAddress(); renderGenres(); loadResults(false);
+      }});
     });
   };
-
-  const runSearch = async (append = false) => {
-    const mySeq = ++fetchSeq;
-    syncUrl();
-    const grid = container.querySelector('#browse-grid');
-    const statusText = container.querySelector('#browse-status-text');
-    const moreWrap = container.querySelector('#browse-more-wrap');
-
+  const loadResults = async (append = false) => {
+    const request = ++seq;
+    inFlight += 1;
+    busy = true;
     if (!append) {
-      resultsScope?.destroy();
-      resultsScope = createScope();
+      state.page = 1;
+      resultScope?.destroy();
+      resultScope = createScope();
       grid.innerHTML = '';
-      for (let i = 0; i < 10; i++) grid.appendChild(createCardSkeleton());
-      moreWrap.hidden = true;
     }
-
-    const data = await searchAnime({
-      query: state.query,
-      sort: state.sort,
-      format: state.format,
-      status: state.status,
-      season: state.season,
-      year: state.year,
-      genres: state.genres,
-      page: state.page,
-      perPage: 20
-    });
-
-    if (scope.destroyed || mySeq !== fetchSeq) return;
-
-    if (!append) grid.innerHTML = '';
-    const list = asList(data.results || []);
-
-    if (!append && list.length === 0) {
-      statusText.textContent = 'No matching anime found.';
-      createEmptyState(grid, {
-        title: 'No anime matched those filters',
-        body: 'Try relaxing a genre or clearing the year/season filter.',
-        actionLabel: 'Reset filters',
-        onAction: () => {
-          state.genres = [];
-          state.year = '';
-          state.season = '';
-          state.status = '';
-          state.format = '';
-          state.sort = 'POPULARITY_DESC';
-          state.page = 1;
-          renderGenreChips();
-          runSearch(false);
-        }
-      }, resultsScope);
-      moreWrap.hidden = true;
-      return;
+    status.textContent = state.query || state.genres.length ? 'Searching the anime catalogue…' : 'Type a title in the search bar, or select a genre.';
+    more.hidden = true;
+    if (!state.query && !state.genres.length) { inFlight = Math.max(0, inFlight - 1); busy = inFlight > 0; return; }
+    try {
+      const result = await searchAnime({ query: state.query, genres: state.genres, page: state.page, perPage: 20 });
+      if (scope.destroyed || request !== seq) return;
+      const items = asList(result.results);
+      items.forEach((item) => grid.appendChild(createAnimeCardElement(item, resultScope)));
+      status.textContent = result.total ? `${Number(result.total).toLocaleString()} anime found` : (items.length ? `${items.length} anime found` : 'No matching anime. Try another title or genre.');
+      more.hidden = !result.has_next_page;
+    } catch {
+      if (request === seq) status.textContent = 'Could not reach the anime catalogue. Try again in a moment.';
+    } finally {
+      inFlight = Math.max(0, inFlight - 1);
+      if (request === seq) busy = inFlight > 0;
     }
-
-    list.forEach((anime) => {
-      grid.appendChild(createAnimeCardElement(anime, resultsScope));
-    });
-
-    const shown = grid.querySelectorAll('.z-card').length;
-    statusText.textContent = data.total
-      ? `Showing ${shown} of ${data.total.toLocaleString()} titles`
-      : `Showing ${shown} titles`;
-
-    moreWrap.hidden = !data.has_next_page;
   };
-
-  // Mount controls
-  scope.select(container.querySelector('#browse-sort'), {
-    label: 'Sort By',
-    value: state.sort,
-    options: [
-      { value: 'POPULARITY_DESC', text: 'Most Popular' },
-      { value: 'SCORE_DESC', text: 'Top Rated' },
-      { value: 'TRENDING_DESC', text: 'Currently Airing' },
-      { value: 'START_DATE_DESC', text: 'Newest Releases' }
-    ],
-    onchange: (v) => { state.sort = v; state.page = 1; runSearch(false); }
-  });
-
-  scope.select(container.querySelector('#browse-format'), {
-    label: 'Format',
-    value: state.format,
-    options: [
-      { value: '', text: 'All Formats' },
-      { value: 'TV', text: 'TV Series' },
-      { value: 'MOVIE', text: 'Movie' },
-      { value: 'ONA', text: 'ONA' },
-      { value: 'OVA', text: 'OVA' },
-      { value: 'SPECIAL', text: 'Special' }
-    ],
-    onchange: (v) => { state.format = v; state.page = 1; runSearch(false); }
-  });
-
-  scope.select(container.querySelector('#browse-status'), {
-    label: 'Status',
-    value: state.status,
-    options: [
-      { value: '', text: 'Any Status' },
-      { value: 'RELEASING', text: 'Airing Now' },
-      { value: 'FINISHED', text: 'Finished' },
-      { value: 'NOT_YET_RELEASED', text: 'Upcoming' }
-    ],
-    onchange: (v) => { state.status = v; state.page = 1; runSearch(false); }
-  });
-
-  scope.select(container.querySelector('#browse-season'), {
-    label: 'Season',
-    value: state.season,
-    options: [
-      { value: '', text: 'Any Season' },
-      { value: 'WINTER', text: 'Winter' },
-      { value: 'SPRING', text: 'Spring' },
-      { value: 'SUMMER', text: 'Summer' },
-      { value: 'FALL', text: 'Fall' }
-    ],
-    onchange: (v) => { state.season = v; state.page = 1; runSearch(false); }
-  });
-
-  scope.select(container.querySelector('#browse-year'), {
-    label: 'Year',
-    value: state.year,
-    options: yearOptions,
-    onchange: (v) => { state.year = v; state.page = 1; runSearch(false); }
-  });
-
-  const browseBar = container.querySelector('.z-filterbar');
-  const browseToggleSlot = container.querySelector('#browse-filter-toggle');
-  scope.button(browseToggleSlot, {
-    label: 'Filters',
-    variant: 'outlined',
-    size: 'xs',
-    onclick: () => {
-      const open = browseBar.classList.toggle('is-open');
-      browseToggleSlot.querySelector('.m3-container')?.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-  });
-  browseToggleSlot.querySelector('.m3-container')?.setAttribute('aria-expanded', 'false');
-
-  scope.button(container.querySelector('#browse-reset-slot'), {
-    label: 'Reset Filters',
-    variant: 'tonal',
-    size: 'xs',
-    onclick: () => navigate('/browse')
-  });
-
-  scope.button(container.querySelector('#browse-more-btn'), {
-    label: 'Load More Anime',
-    variant: 'tonal',
-    size: 'm',
-    onclick: () => {
-      state.page += 1;
-      runSearch(true);
-    }
-  });
-
-  renderGenreChips();
-  runSearch(false);
-
-  scope.onCleanup(() => {
-    clearTimeout(debounceTimer);
-    resultsScope?.destroy();
-    genreScope?.destroy();
-  });
+  renderGenres();
+  container.querySelector('.b-search-more-button').addEventListener('click', () => { if (!busy) { state.page += 1; loadResults(true); } });
+  loadResults(false);
+  scope.onCleanup(() => { seq += 1; genreScope?.destroy(); resultScope?.destroy(); });
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// 3. WEEKLY AIRING SCHEDULE VIEW
-// ═══════════════════════════════════════════════════════════════════════════
-export async function renderSchedulePage(container, scope) {
-  setDocTitle('Airing Schedule');
-
-  let tz = 'Local';
-  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local'; } catch {}
-
-  container.innerHTML = `
-    <div class="b-page b-schedule-page">
-      <header class="b-page-header">
-        <div>
-          <h1>Weekly Schedule</h1>
-        </div>
-        <div class="b-tz-pill"> <span id="sched-clock">${escapeHtml(tz)}</span></div>
-      </header>
-
-      <div class="b-sched-controls">
-        <div id="sched-day-tabs" class="z-tabs"></div>
-        <div id="sched-type-chips" class="b-chip-row"></div>
-      </div>
-
-      <div id="sched-list" class="b-sched-list">
-        <div class="b-center-loader" id="sched-loader"></div>
-      </div>
-    </div>
-  `;
-
-  scope.loader(container.querySelector('#sched-loader'), 48, true);
-
-  const updateClock = () => {
-    const el = container.querySelector('#sched-clock');
-    if (el) {
-      el.textContent = `${tz} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    }
-  };
-  updateClock();
-  const clockTimer = setInterval(updateClock, 15000);
-  scope.onCleanup(() => clearInterval(clockTimer));
-
-  // Build 7-day tabs centered on current week (Sun..Sat)
-  const today = new Date();
-  const todayKey = today.toLocaleDateString('en-CA');
-  const startOfWeek = new Date(today);
-  startOfWeek.setHours(0, 0, 0, 0);
-  startOfWeek.setDate(today.getDate() - today.getDay());
-
-  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const weekDays = [];
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(startOfWeek);
-    d.setDate(startOfWeek.getDate() + i);
-    const key = d.toLocaleDateString('en-CA');
-    weekDays.push({
-      key,
-      dow: i,
-      label: `${dayNames[i]} ${d.getDate()}${key === todayKey ? ' •' : ''}`
-    });
-  }
-
-  let selectedDayKey = weekDays.find((d) => d.key === todayKey)?.key || weekDays[0].key;
-  let audioFilter = 'all'; // 'all' | 'sub' | 'dub'
-  let listScope = null;
-  let filterChipScope = null;
-
-  const allItems = asList(await getSchedule());
-  if (scope.destroyed) return;
-
-  const renderFilterChips = () => {
-    filterChipScope?.destroy();
-    filterChipScope = createScope();
-    const wrap = container.querySelector('#sched-type-chips');
-    wrap.innerHTML = '';
-    [
-      { id: 'all', label: 'All Releases' },
-      { id: 'sub', label: 'Subtitled' },
-      { id: 'dub', label: 'Dubbed' }
-    ].forEach((opt) => {
-      const s = document.createElement('span');
-      wrap.appendChild(s);
-      filterChipScope.chip(s, {
-        label: opt.label,
-        variant: 'input',
-        selected: audioFilter === opt.id,
-        onclick: () => {
-          audioFilter = opt.id;
-          renderFilterChips();
-          renderDayList();
-        }
-      });
-    });
-  };
-
-  const renderDayList = () => {
-    listScope?.destroy();
-    listScope = createScope();
-    const listEl = container.querySelector('#sched-list');
-    listEl.innerHTML = '';
-
-    const selDayObj = weekDays.find((d) => d.key === selectedDayKey);
-    let dayItems = allItems.filter((item) => {
-      const k = new Date(item.airing_at).toLocaleDateString('en-CA');
-      return k === selectedDayKey;
-    });
-
-    // Fallback match by day-of-week if exact date slice has none
-    if (!dayItems.length && selDayObj) {
-      dayItems = allItems.filter((item) => new Date(item.airing_at).getDay() === selDayObj.dow);
-    }
-
-    if (audioFilter === 'sub') dayItems = dayItems.filter((x) => !x.is_dub);
-    if (audioFilter === 'dub') dayItems = dayItems.filter((x) => x.is_dub);
-
-    if (!dayItems.length) {
-      createEmptyState(listEl, {
-        title: 'No scheduled episodes for this filter',
-        body: 'Pick another day of the week or switch back to All Releases.',
-        actionLabel: 'Reset filter',
-        onAction: () => {
-          audioFilter = 'all';
-          renderFilterChips();
-          renderDayList();
-        }
-      }, listScope);
-      return;
-    }
-
-    const nowMs = Date.now();
-    dayItems.forEach((item) => {
-      const title = getTitle(item);
-      const aired = item.airing_at <= nowMs;
-      const diffMin = Math.round((item.airing_at - nowMs) / 60000);
-      let statusBadge = aired ? 'Aired' : '';
-      if (!aired) {
-        if (diffMin < 60) statusBadge = `in ${diffMin}m`;
-        else if (diffMin < 1440) statusBadge = `in ${Math.floor(diffMin / 60)}h ${diffMin % 60}m`;
-        else statusBadge = new Date(item.airing_at).toLocaleDateString([], { weekday: 'short' });
-      }
-      const ratingLabel = maturityLabel(item);
-
-      const row = document.createElement('article');
-      row.className = 'z-sched-row';
-      const host = document.createElement('span');
-      host.className = 'z-sched-host';
-      row.appendChild(host);
-
-      const inner = `
-        <span class="b-sched-item ${aired ? 'is-aired' : 'is-upcoming'}">
-          <span class="b-sched-time-col">
-            <strong class="b-sched-time">${escapeHtml(item.airing_time || 'TBA')}</strong>
-            <span class="b-sched-countdown ${aired ? 'aired' : ''}">${escapeHtml(item.delayed || statusBadge)}</span>
-          </span>
-          <span class="b-sched-poster">
-            ${item.poster || item.img ? `<img src="${escapeHtml(item.poster || item.img)}" alt="" loading="lazy" />` : ''}
-          </span>
-          <span class="b-sched-main">
-            <span class="b-sched-title">${escapeHtml(title)}</span>
-            <span class="b-sched-tags">
-              <span class="z-pill">EP ${escapeHtml(item.episode || 1)}</span>
-              <span class="z-pill${item.is_dub ? ' z-pill--accent' : ''}">${item.is_dub ? 'DUB' : 'SUB'}</span>
-              ${item.average_score ? `<span class="z-pill z-pill--score">${(item.average_score / 10).toFixed(1)}</span>` : ''}
-              <span class="z-pill z-pill--rating" ${ratingLabel ? '' : 'hidden'}>${escapeHtml(ratingLabel)}</span>
-            </span>
-          </span>
-          <span class="z-sched-cta"><span>${aired ? 'Watch' : 'Details'}</span></span>
-        </span>
-      `;
-
-      try {
-        mountWithClass(listScope, Card, host, {
-          variant: 'filled',
-          'aria-label': `${title} — ${aired ? 'watch now' : 'view details'}`,
-          children: rawSnippet(`<span class="z-sched-inner">${inner}</span>`),
-          onclick: () => navigate(aired ? `/watch/${item.id}/${item.episode || 1}` : `/anime/${item.id}`)
-        }, 'z-sched-card');
-      } catch {
-        host.innerHTML = `<span class="z-sched-inner">${inner}</span>`;
-        host.addEventListener('click', () => navigate(aired ? `/watch/${item.id}/${item.episode || 1}` : `/anime/${item.id}`));
-      }
-      listEl.appendChild(row);
-    });
-    };
-
-  mountTabBar(
-    container.querySelector('#sched-day-tabs'),
-    weekDays.map((d) => ({ name: d.label, value: d.key })),
-    selectedDayKey,
-    (val) => {
-      selectedDayKey = val;
-      renderDayList();
-    },
-    scope
-  );
-
-  renderFilterChips();
-  renderDayList();
-
-  scope.onCleanup(() => {
-    listScope?.destroy();
-    filterChipScope?.destroy();
-  });
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 4. ANIME DETAILS VIEW
-// ═══════════════════════════════════════════════════════════════════════════
 export async function renderAnimePage(container, scope, route) {
   const animeId = route.params.id;
   container.innerHTML = `
@@ -787,15 +123,14 @@ export async function renderAnimePage(container, scope, route) {
     container.innerHTML = '<div class="b-page" id="det-error"></div>';
     createEmptyState(container.querySelector('#det-error'), {
       title: "Couldn't load anime details",
-      body: 'This ID might not exist or the metadata service timed out.',
-      actionLabel: 'Back to home',
+      body: 'This anime could not be found or the metadata service timed out.',
+      actionLabel: 'Back to search',
       actionHref: href('/')
     }, scope);
     return;
   }
 
   const title = getTitle(info);
-  const altTitle = getAltTitle(info);
   setDocTitle(title);
 
   const hist = getHistoryEntry(info.id);
@@ -806,7 +141,8 @@ export async function renderAnimePage(container, scope, route) {
     NOT_YET_RELEASED: 'Upcoming',
     FINISHED: 'Completed'
   };
-  const epCount = episodes.length || info.total_eps || '?';
+  const seasonCount = Math.max(1, asList(info.seasons).length);
+  const isMovie = String(info.format || '').toUpperCase() === 'MOVIE';
 
   container.innerHTML = `
     <div class="b-page b-anime-page">
@@ -820,22 +156,19 @@ export async function renderAnimePage(container, scope, route) {
               : `<span class="b-detail-poster z-detail-poster-empty"></span>`}
           </div>
           <div class="b-detail-info">
-            <div class="b-detail-genres">
-              ${info.average_score ? `<span class="b-pill b-pill-accent">${(info.average_score / 10).toFixed(1)}</span>` : ''}
-              <span class="b-pill">${escapeHtml(statusMap[info.status] || info.status)}</span>
-              <span class="b-pill">${escapeHtml(info.format || 'TV')}</span>
-              ${info.season || info.year ? `<span class="b-pill">${escapeHtml([info.season, info.year].filter(Boolean).join(' '))}</span>` : ''}
-              <span class="b-pill">${escapeHtml(epCount)} episodes</span>
-              <span class="b-pill b-pill-rating" ${ratingLabel ? '' : 'hidden'}>${escapeHtml(ratingLabel)}</span>
+            <div class="b-detail-meta">
+              <span class="b-pill">${escapeHtml(info.year || 'Year unknown')}</span>
+              <span class="b-pill">${escapeHtml(statusMap[info.status] || 'Status unknown')}</span>
+              ${isMovie ? `<span class="b-pill">${Number(info.duration) ? `${Number(info.duration)} min` : 'Movie'}</span>` : `<span class="b-pill">${seasonCount} season${seasonCount === 1 ? '' : 's'}</span>`}
+              <span class="b-pill b-pill-rating">${escapeHtml(ratingLabel || 'Not rated')}</span>
             </div>
 
             ${info.clear_logo
               ? `<img class="b-detail-logo" src="${escapeHtml(info.clear_logo)}" alt="${escapeHtml(title)}" />`
               : `<h1 class="b-detail-title">${escapeHtml(title)}</h1>`
             }
-            ${altTitle ? `<p class="b-detail-alt">${escapeHtml(altTitle)}</p>` : ''}
-
             <p class="b-detail-lede">${escapeHtml(info.description || 'No synopsis available.')}</p>
+            <div class="b-detail-genres" id="det-genres" aria-label="Genres"></div>
 
             <div class="b-detail-actions">
               <span id="det-watch-btn"></span>
@@ -851,7 +184,6 @@ export async function renderAnimePage(container, scope, route) {
         <div class="b-panel-toolbar">
           <div>
             <h2 class="b-panel-title">Episodes</h2>
-            <p class="b-muted">${escapeHtml(epCount)} available</p>
           </div>
           <div class="b-ep-toolbar">
             <div id="det-ep-search" style="min-width:13rem"></div>
@@ -862,21 +194,10 @@ export async function renderAnimePage(container, scope, route) {
         <div id="det-ep-container" class="b-ep-grid"></div>
       </section>
 
-      <section class="b-tab-panel" data-panel="overview" hidden>
-        <div class="b-overview-grid">
-          <div>
-            <h2 class="z-rail-title">Synopsis</h2>
-            <p class="b-synopsis-full">${escapeHtml(info.description || 'No synopsis available.')}</p>
-            <div class="b-detail-genres" id="det-genres" style="margin-top:1rem"></div>
-          </div>
-          <dl class="b-facts" id="det-facts"></dl>
-        </div>
-      </section>
-
       <section class="b-tab-panel" data-panel="related" hidden>
         ${info.relations?.length
           ? `<div class="z-grid" id="det-relations-grid"></div>`
-          : `<p class="b-muted">No related seasons or movies listed.</p>`}
+          : `<p class="b-muted">No related anime listed.</p>`}
       </section>
 
       <section class="b-tab-panel" data-panel="more" hidden>
@@ -922,20 +243,6 @@ export async function renderAnimePage(container, scope, route) {
     });
   });
 
-  // Facts — M3 list items, same component as the cinema title page.
-  const factsHost = container.querySelector('#det-facts');
-  if (factsHost) {
-    factsHost.innerHTML = [
-      ['Format', info.format || 'TV'],
-      ['Status', statusMap[info.status] || info.status || '—'],
-      ['Season', [info.season, info.year].filter(Boolean).join(' ') || '—'],
-      ['Episodes', String(epCount)],
-      ['Runtime', `${info.duration || 24} min`],
-      ['Score', info.average_score ? `${(info.average_score / 10).toFixed(1)} / 10` : '—'],
-      ['Rating', ratingLabel || 'Not rated']
-    ].map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('');
-  }
-
   // Relations + recommendations render once, into their own panels
   const relatedItems = asList(info.relations).slice(0, 18);
   const recommendedItems = asList(info.recommendations).slice(0, 18);
@@ -956,8 +263,7 @@ export async function renderAnimePage(container, scope, route) {
 
   // ── Section tabs (only show sections that actually have content) ──
   const tabDefs = [
-    { value: 'episodes', name: `Episodes (${episodes.length || info.total_eps || '?'})` },
-    { value: 'overview', name: 'Overview' },
+    { value: 'episodes', name: 'Episodes' },
     ...(relatedItems.length ? [{ value: 'related', name: `Related (${relatedItems.length})` }] : []),
     ...(recommendedItems.length ? [{ value: 'more', name: 'More Like This' }] : [])
   ];
@@ -1097,7 +403,7 @@ export async function renderAnimePage(container, scope, route) {
           </div>
           <div class="b-ep-body">
             <h4>${escapeHtml(ep.name || `Episode ${ep.ep_num}`)}</h4>
-            ${ep.desc ? `<p>${escapeHtml(ep.desc)}</p>` : `<p class="b-muted">${ep.runtime || 24} min</p>`}
+            ${ep.desc ? `<p>${escapeHtml(ep.desc)}</p>` : ''}
           </div>
         </div>
       `;
@@ -1152,7 +458,8 @@ export async function renderWatchPage(container, scope, route) {
   const settings = getSettings();
 
   let activeAudio = route.query.get('audio') || settings.source_type || 'sub';
-  let activeServer = route.query.get('server') || settings.default_server || 'bee';
+  const savedEpisode = getEpisodeProgress(animeId, epNum);
+  let activeServer = route.query.get('server') || savedEpisode.server || settings.default_server || 'bee';
   if (!getServers().some((srv) => srv.id === activeServer)) activeServer = 'bee';
   let theaterMode = false;
 
@@ -1177,7 +484,10 @@ export async function renderWatchPage(container, scope, route) {
                 </div>
                 <span id="watch-next-btn"></span>
               </div>
-              <div class="b-watch-toggles" id="watch-quick-toggles"></div>
+              <div class="b-player-settings">
+                <span class="b-eyebrow">Player settings</span>
+                <div class="b-watch-toggles" id="watch-quick-toggles"></div>
+              </div>
             </div>
 
             <div class="b-server-bar">
@@ -1207,7 +517,6 @@ export async function renderWatchPage(container, scope, route) {
           <div class="b-ep-panel">
             <div class="b-ep-panel-head">
               <h3>Episodes</h3>
-              <span class="b-muted" id="watch-ep-count">…</span>
             </div>
             <div id="watch-ep-search" class="b-ep-panel-search"></div>
             <div id="watch-ep-ranges" class="b-chip-row b-ep-panel-ranges"></div>
@@ -1284,6 +593,7 @@ export async function renderWatchPage(container, scope, route) {
     const maxEp = episodesList.length || Number(animeInfo?.total_eps) || 9999;
     playerHandle = mountPlayer(box, {
       stream: streamObj,
+      server: activeServer,
       anime: animeInfo || { id: animeId, title: { english: 'Anime' } },
       epNum,
       startAt: savedProg.progress,
@@ -1348,6 +658,21 @@ export async function renderWatchPage(container, scope, route) {
         label: 'Auto-Next',
         selected: curS.autoplay_next,
         onclick: () => { updateSettings({ autoplay_next: !curS.autoplay_next }); renderServerControls(); }
+      },
+      {
+        label: 'Autoplay',
+        selected: curS.autoplay,
+        onclick: () => { updateSettings({ autoplay: !curS.autoplay }); renderServerControls(); }
+      },
+      {
+        label: 'Save History',
+        selected: !curS.pause_history,
+        onclick: () => { updateSettings({ pause_history: !curS.pause_history }); renderServerControls(); }
+      },
+      {
+        label: 'Blur Spoilers',
+        selected: curS.hide_spoilers,
+        onclick: () => { updateSettings({ hide_spoilers: !curS.hide_spoilers }); renderServerControls(); }
       },
       {
         label: 'Auto-Skip',
@@ -1473,8 +798,6 @@ export async function renderWatchPage(container, scope, route) {
   }
 
   // Populate Episode Sidebar
-  const epCountEl = container.querySelector('#watch-ep-count');
-  if (epCountEl) epCountEl.textContent = `${episodesList.length} eps`;
 
   const SIDEBAR_CHUNK = 50;
   let sbRangeIdx = Math.floor((epNum - 1) / SIDEBAR_CHUNK);
@@ -1921,390 +1244,19 @@ async function mountCommentsSection(container, scope, animeId, epNum) {
 // ═══════════════════════════════════════════════════════════════════════════
 // 6. WATCH HISTORY VIEW
 // ═══════════════════════════════════════════════════════════════════════════
-export async function renderHistoryPage(container, scope) {
-  setDocTitle('Watch History');
-  let filterText = '';
-  let listScope = null;
-
-  container.innerHTML = `
-    <div class="b-page b-history-page">
-      <header class="b-page-header">
-        <div>
-          <h1>Watch History</h1>
-        </div>
-        <div id="hist-clear-slot"></div>
-      </header>
-
-      <div id="hist-search" style="max-width:24rem;margin-bottom:1.25rem"></div>
-      <div class="b-hist-list" id="hist-list"></div>
-    </div>
-  `;
-
-  scope.button(container.querySelector('#hist-clear-slot'), {
-    label: 'Clear History',
-    variant: 'tonal',
-    size: 'xs',
-    onclick: () => {
-      if (!getHistory().length) return toast('History is already empty');
-      openM3Dialog({
-        headline: 'Clear all watch history?',
-        renderBody: (el) => {
-          el.innerHTML = `<p class="b-muted">This removes your saved playback timestamps on this device.</p>`;
-        },
-        renderButtons: (el, sc, close) => {
-          const s1 = document.createElement('span');
-          const s2 = document.createElement('span');
-          el.append(s1, s2);
-          sc.button(s1, { label: 'Cancel', variant: 'text', onclick: close });
-          sc.button(s2, {
-            label: 'Clear All',
-            variant: 'filled',
-            onclick: () => {
-              clearHistory();
-              toast('Watch history cleared');
-              close();
-            }
-          });
-        }
-      });
-    }
-  });
-
-  scope.textField(container.querySelector('#hist-search'), {
-    label: 'Filter history…',
-    value: '',
-    oninput: (v) => { filterText = v; renderRows(); }
-  });
-
-  const renderRows = () => {
-    listScope?.destroy();
-    listScope = createScope();
-    const wrap = container.querySelector('#hist-list');
-    let list = getHistory();
-    if (filterText.trim()) {
-      const q = filterText.trim().toLowerCase();
-      list = list.filter((x) => getTitle(x.title_obj ? { title: x.title_obj } : x).toLowerCase().includes(q));
-    }
-
-    if (!list.length) {
-      createEmptyState(wrap, {
-        title: 'No watch history yet',
-        body: 'Episodes you watch will automatically save your progress here.',
-        actionLabel: 'Explore anime',
-        actionHref: href('/')
-      }, listScope);
-      return;
-    }
-
-    wrap.innerHTML = '';
-    list.forEach((item) => {
-      const title = getTitle(item.title_obj ? { title: item.title_obj } : item);
-      const pct = item.duration > 0 ? Math.min(100, Math.round((item.progress / item.duration) * 100)) : 0;
-      const watchedCount = item.eps ? Object.values(item.eps).filter((e) => e?.watched).length : 0;
-
-      const row = document.createElement('article');
-      row.className = 'b-hist-row';
-      row.innerHTML = `
-        <a href="${escapeHtml(href(`/watch/${item.anime_id}/${item.ep_num || 1}`))}" class="b-hist-thumb">
-          <img src="${escapeHtml(item.banner || item.img || '')}" alt="${escapeHtml(title)}" loading="lazy" />
-          <span class="b-pill b-pill-primary b-cw-ep">EP ${escapeHtml(item.ep_num || 1)}</span>
-          <div class="b-cw-bar"><div style="width:${pct}%"></div></div>
-        </a>
-        <div class="b-hist-info">
-          <a href="${escapeHtml(href(`/anime/${item.anime_id}`))}" class="b-hist-title">${escapeHtml(title)}</a>
-          <p class="b-muted">
-            ${formatDuration(item.progress)} / ${formatDuration(item.duration)}
-            ${watchedCount > 0 ? ` · ${watchedCount} ep${watchedCount > 1 ? 's' : ''} completed` : ''}
-            ${item.updated_at ? ` · ${timeAgo(item.updated_at)}` : ''}
-          </p>
-        </div>
-        <div class="b-hist-actions">
-          <span class="hist-resume"></span>
-          <span class="hist-del"></span>
-        </div>
-      `;
-
-      listScope.button(row.querySelector('.hist-resume'), {
-        label: 'Resume',
-        variant: 'filled',
-        size: 'xs',
-        href: href(`/watch/${item.anime_id}/${item.ep_num || 1}`)
-      });
-
-      listScope.button(row.querySelector('.hist-del'), {
-        label: 'Remove',
-        variant: 'text',
-        size: 'xs',
-        title: 'Remove',
-        onclick: () => {
-          removeHistoryItem(item.anime_id);
-          toast('Removed from history');
-        }
-      });
-
-      wrap.appendChild(row);
-    });
-  };
-
-  renderRows();
-  const unsub = subscribe('history', renderRows);
-  scope.onCleanup(() => {
-    unsub();
-    listScope?.destroy();
-  });
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 7. SETTINGS VIEW
-// ═══════════════════════════════════════════════════════════════════════════
-export async function renderSettingsPage(container, scope) {
-  setDocTitle('Settings');
-  let innerScope = null;
-
-  const render = () => {
-    innerScope?.destroy();
-    innerScope = createScope();
-    const s = getSettings();
-
-    container.innerHTML = `
-      <div class="b-page b-settings-page">
-        <header class="b-page-header">
-          <div>
-              <h1>Settings</h1>
-          </div>
-          <div id="set-reset-btn"></div>
-        </header>
-
-        <div class="b-settings-grid">
-          <section class="b-settings-card b-settings-card--wide">
-            <h2>Appearance</h2>
-            <p class="b-muted">Layout and the experience you see on this device.</p>
-
-            <div class="b-set-row">
-              <div>
-                <strong>Layout</strong>
-                <p class="b-muted">Desktop top bar or the mobile app layout with bottom navigation</p>
-              </div>
-              <div id="set-layout-group"></div>
-            </div>
-
-            <div class="b-set-row">
-              <div>
-                <strong>Content mode</strong>
-                <p class="b-muted">Anime or movies &amp; TV — the accent dims to match</p>
-              </div>
-              <div id="set-mode-group"></div>
-            </div>
-
-            <div class="b-set-row">
-              <div>
-                <strong>Welcome screen</strong>
-                <p class="b-muted">Show the desktop/mobile chooser again on this device</p>
-              </div>
-              <span id="set-onboard-btn"></span>
-            </div>
-          </section>
-
-          <section class="b-settings-card">
-            <h2>Preferences</h2>
-            <p class="b-muted">Language and content visibility.</p>
-
-            <div class="b-set-row">
-              <div>
-                <strong>Title Language</strong>
-                <p class="b-muted">Preferred display language for anime titles</p>
-              </div>
-              <div id="set-lang-select" style="min-width:11rem"></div>
-            </div>
-
-          </section>
-
-          <section class="b-settings-card">
-            <h2>Playback &amp; Streaming</h2>
-            <p class="b-muted">Configure your default server, audio track, and player automation.</p>
-
-            <div class="b-set-row">
-              <div>
-                <strong>Default Audio</strong>
-                <p class="b-muted">Preferred Japanese SUB or English DUB</p>
-              </div>
-              <div id="set-audio-group"></div>
-            </div>
-
-            <div class="b-set-row">
-              <div>
-                <strong>Default Stream Server</strong>
-                <p class="b-muted">Primary provider used when opening an episode</p>
-              </div>
-              <div id="set-server-select" style="min-width:11rem"></div>
-            </div>
-
-            <div class="b-set-switches" id="set-switches"></div>
-          </section>
-
-          <section class="b-settings-card">
-            <h2>Local data</h2>
-            <p class="b-muted">Everything the app stores lives in this browser.</p>
-            <div class="b-set-actions-row">
-              <span id="set-clear-cache-btn"></span>
-            </div>
-          </section>
-        </div>
-      </div>
-    `;
-
-    innerScope.button(container.querySelector('#set-reset-btn'), {
-      label: 'Reset Defaults',
-      variant: 'text',
-      size: 'xs',
-      onclick: () => {
-        resetSettings();
-        toast('Settings restored to defaults');
-        render();
-      }
-    });
-
-    innerScope.mount(ConnectedButtons, container.querySelector('#set-layout-group'), {
-      children: childrenMountSnippet((el, sub) => {
-        [['auto', 'Auto'], ['desktop', 'Desktop'], ['mobile', 'Mobile']].forEach(([value, label]) => {
-          const sp = document.createElement('span');
-          el.appendChild(sp);
-          sub.button(sp, {
-            label,
-            variant: s.layout === value ? 'filled' : 'tonal',
-            size: 'xs',
-            title: value === 'auto' ? 'Follow the screen size' : `${label} layout`,
-            onclick: () => {
-              setLayout(value);
-              applyLayout();
-              render();
-              toast(`Layout set to ${label}`);
-            }
-          });
-        });
-      })
-    });
-
-    innerScope.mount(ConnectedButtons, container.querySelector('#set-mode-group'), {
-      children: childrenMountSnippet((el, sub) => {
-        [['anime', 'Anime'], ['cinema', 'Movies & TV']].forEach(([value, label]) => {
-          const sp = document.createElement('span');
-          el.appendChild(sp);
-          sub.button(sp, {
-            label,
-            variant: s.mode === value ? 'filled' : 'tonal',
-            size: 'xs',
-            onclick: () => {
-              setMode(value);
-              applyMode(value);
-              navigate(value === 'cinema' ? '/movies' : '/');
-            }
-          });
-        });
-      })
-    });
-
-    innerScope.button(container.querySelector('#set-onboard-btn'), {
-      label: 'Show chooser',
-      variant: 'tonal',
-      size: 'xs',
-      onclick: () => {
-        replayOnboarding();
-        window.dispatchEvent(new CustomEvent('zoobra:onboard'));
-      }
-    });
-
-    innerScope.select(container.querySelector('#set-lang-select'), {
-      label: 'Title Language',
-      value: s.title_lang,
-      options: [
-        { value: 'english', text: 'English' },
-        { value: 'romaji', text: 'Romaji' },
-        { value: 'native', text: 'Native (日本語)' }
-      ],
-      onchange: (v) => updateSettings({ title_lang: v })
-    });
-
-    innerScope.mount(ConnectedButtons, container.querySelector('#set-audio-group'), {
-      children: childrenMountSnippet((el, sub) => {
-        ['sub', 'dub'].forEach((aud) => {
-          const sp = document.createElement('span');
-          el.appendChild(sp);
-          sub.button(sp, {
-            label: aud.toUpperCase(),
-            variant: s.source_type === aud ? 'filled' : 'tonal',
-            size: 'xs',
-            onclick: () => { updateSettings({ source_type: aud }); render(); }
-          });
-        });
-      })
-    });
-
-    innerScope.select(container.querySelector('#set-server-select'), {
-      label: 'Server',
-      value: s.default_server,
-      options: STREAM_SERVERS.map((srv) => ({ value: srv.id, text: `${srv.name} — ${srv.tip.split('·')[0].trim()}` })),
-      onchange: (v) => updateSettings({ default_server: v })
-    });
-
-    // Playback switches
-    const swWrap = container.querySelector('#set-switches');
-    [
-      { key: 'autoplay', title: 'Autoplay Episodes', sub: 'Start video playback immediately when opening Watch Room' },
-      { key: 'autoplay_next', title: 'Auto-Advance Next Episode', sub: 'Automatically jump to the next episode when finished' },
-      { key: 'autoskip_intro', title: 'Auto-Skip Intro (OP)', sub: 'Automatically skip opening songs when timestamps exist' },
-      { key: 'autoskip_outro', title: 'Auto-Skip Outro (ED)', sub: 'Automatically skip ending credits when timestamps exist' },
-      { key: 'ambient_mode', title: 'Ambient Artwork Glow', sub: 'Soft atmospheric glow behind the video player' },
-      { key: 'hide_spoilers', title: 'Blur Spoiler Comments', sub: 'Require a click to reveal spoiler-tagged episode comments' },
-      { key: 'pause_history', title: 'Pause Watch History', sub: 'Stop recording episodes and timestamps to local history' }
-    ].forEach((row) => {
-      const labelEl = document.createElement('label');
-      labelEl.className = 'b-set-switch-row';
-      labelEl.innerHTML = `
-        <div>
-          <strong>${escapeHtml(row.title)}</strong>
-          <p class="b-muted">${escapeHtml(row.sub)}</p>
-        </div>
-        <span class="sw-slot"></span>
-      `;
-      swWrap.appendChild(labelEl);
-      innerScope.switchControl(labelEl.querySelector('.sw-slot'), {
-        checked: Boolean(s[row.key]),
-        onchange: (e) => updateSettings({ [row.key]: e.target.checked })
-      });
-    });
-
-    innerScope.button(container.querySelector('#set-clear-cache-btn'), {
-      label: 'Purge Metadata Cache',
-      variant: 'tonal',
-      size: 'xs',
-      onclick: () => {
-        clearEngineCache();
-        toast('Cached anime metadata & logos cleared!');
-      }
-    });
-  };
-
-  render();
-  scope.onCleanup(() => innerScope?.destroy());
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 9. NOT FOUND VIEW
-// ═══════════════════════════════════════════════════════════════════════════
 export function renderNotFoundPage(container, scope) {
   setDocTitle('Page Not Found');
   container.innerHTML = `
     <div class="b-page">
       <div class="b-empty-state">
         <h1>Lost in another world?</h1>
-        <p class="b-muted">We couldn't find that page on zoobra.</p>
-        <div id="nf-home" style="margin-top:1rem"></div>
+        <p class="b-muted">We couldn't find that page on b-anime.</p>
+        <div id="nf-search" style="margin-top:1rem"></div>
       </div>
     </div>
   `;
-  scope.button(container.querySelector('#nf-home'), {
-    label: 'Return Home',
+  scope.button(container.querySelector('#nf-search'), {
+    label: 'Return to Search',
     variant: 'filled',
     href: href('/')
   });

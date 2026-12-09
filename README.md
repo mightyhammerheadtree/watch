@@ -1,65 +1,45 @@
-# zoobra
+# b-anime
 
-**zoobra** is one streaming front-end for **anime**, **movies** and **TV shows** —
-a single Material 3 app with two identities you can flip between at any time.
+**b-anime** is a focused anime search and playback app. The interface is intentionally reduced to one responsive workspace: search, browse by anime genre, open a title, and watch.
 
-| Mode | Identity | Content |
-|---|---|---|
-| **Anime** | dim sage accent | Kitsu catalogue, simulcast schedule, multi-server episode playback |
-| **Movies** | dim clay accent | TMDB catalogue, trailers, streaming availability, cast & seasons |
+## Interface
 
-Switch with the two labels in the header (or Settings → Appearance → Content mode).
-The accent, nav, search scope and home page change with the mode; the app never reloads.
+- The top bar contains only **Search**, **Upload**, and **Download**.
+- Search results fill the main area; there are no home-feed, discovery, schedule, history, settings, or cinema sections.
+- Anime detail pages present artwork and a clear logo when available, release year, airing status, display-only age rating, season count, synopsis, genres, episodes, related anime, and recommendations. Scores and episode totals are not shown.
+- Player preferences live beside the player: audio, server, autoplay, auto-next, auto-skip, ambient artwork, and history recording.
+- The UI uses m3svelte Material 3 controls and responsive CSS with regular browser-supported layout primitives.
 
-## Highlights
+## Watch history transfer
 
-- **Material 3 throughout** — the shell and most of what is on screen is rendered by
-  [`m3svelte.js`](https://github.com/mightyhammerheadtree/m3svelte.js): cards, buttons,
-  tabs, chips, selects, switches, list items, dialogs, snackbars and text fields.
-- **Two layouts, remembered** — the first visit asks *Desktop* or *Mobile*; the choice is
-  stored and can be changed any time in Settings → Appearance (Auto / Desktop / Mobile).
-  Mobile gets a compact header, bottom navigation and thumb-sized rows.
-- **Calm home layout** — one hero spotlight, a compact Continue watching grid and a
-  tabbed Discover grid (Trending, Top rated, This season, Popular, Upcoming). Same
-  rhythm for Movies & TV. No rails, no numbered rows, no texture layers.
-- **Ratings are labels, not gates** — TV/MPAA certificates are shown on cards and
-  detail pages for both anime and cinema, and never hide a title.
-- **Text-only chrome** — no icon font, no inline SVGs, no favicon art. Controls and
-  navigation are words, so the interface stays legible at every size.
-- **Subtle depth** — a barely-there mode-tinted wash drifts behind the page and a
-  hairline accent traces scroll progress along the header; content contrast is untouched.
-- **Typed design system** — *Manrope* for display/headlines, *Nunito Sans* for body and
-  M3 component text, both self-hosted (no Google Fonts request at runtime).
-- **Resilient data** — Kitsu + ani.zip for anime, TMDB's direct API for cinema,
-  with local caches so pages still paint when a host is slow.
+Progress is saved locally at minute precision; repeated player updates within the same minute do not write another history record. A history file is a small UTF-8 tab-separated text file:
+
+```text
+B-ANIME-HISTORY	1
+id	episode	minute	server
+21	1022	21	bee
+```
+
+Each row represents the most recently watched episode for one anime. The server field is the provider ID (`bee`, `kissa`, `animegg`, `mega`, or `zoro`). Uploading a file merges its entries into local history. When that show is resumed, b-anime opens the saved episode at the saved minute and selects its saved provider.
 
 ## Run it
 
-Any static server with SPA fallback:
+Serve the repository with any static web server that falls back to `index.html` for SPA routes:
 
+```sh
+python3 -m http.server 3000
 ```
-python3 -m http.server 3000        # http://localhost:3000/
-```
 
-`index.html` boots `assets/app/main.js`. No build step.
+There is no build step. The app uses Kitsu and ani.zip for anime metadata and episode streams; all application assets are served locally.
 
-## Layout of the code
+## Code map
 
-| Path | Purpose |
+| File | Responsibility |
 |---|---|
-| `assets/app/main.js` | shell: mode switch, navs, instant search, onboarding, routing |
-| `assets/app/theme.js` | mode/layout tokens, scroll progress, document title |
-| `assets/app/pages.js` | anime views (home, browse, schedule, detail, watch, history, settings) |
-| `assets/app/cinema.js` | cinema views (home, browse, title) |
-| `assets/app/movies.js` | TMDB client, mapping, caching, failover |
-| `assets/app/engine.js` | anime metadata, episodes, streams, schedule |
-| `assets/app/ui.js` | M3 mount helpers, poster cards, rails, dialogs, toasts |
-| `assets/app/styles.css` | tokens, shell, rails, cinema, mobile layout |
-
-## Notes
-
-- Cinema metadata uses TMDB's public API. Playback links point at each title's
-  availability page (providers) and trailer; zoobra does not proxy video for movies.
-- Anime playback uses native providers (Bee, Kissa, GG) first and two sandboxed
-  embeds (Mega, Zoro) as fallbacks. Sandboxing blocks popups and top-level
-  navigation from every third-party player.
+| `assets/app/main.js` | Search header, history import/export, route dispatch |
+| `assets/app/pages.js` | Search, anime detail, and watch pages |
+| `assets/app/engine.js` | Anime catalogue, metadata, logos, episodes, and stream resolution |
+| `assets/app/player.js` | Native and sandboxed playback, minute-based progress updates |
+| `assets/app/state.js` | Playback preferences, display-only ratings, local watch history |
+| `assets/app/ui.js` | m3svelte mounts, cards, dialogs, and notifications |
+| `assets/app/styles.css` | Material 3 theme, responsive workspace, detail and player styles |

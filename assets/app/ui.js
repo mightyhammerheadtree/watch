@@ -233,17 +233,12 @@ export function toast(message, actions = {}, closable = false, timeout = 3600) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Cards — one M3 Card component renders anime AND cinema posters
+// M3 anime poster cards
 // ═══════════════════════════════════════════════════════════════════════════
 export function routeForItem(item, opts = {}) {
   if (!item) return href('/');
-  const kind = item.kind || item.media_type;
-  const id = String(item.id || item.tmdb_id || item.mal_id || '');
-  if (opts.watchDirect) {
-    if (kind === 'movie' || kind === 'tv') return href(`/${kind}/${id}`);
-    return href(`/watch/${id}/${opts.epNum || item.ep_num || 1}`);
-  }
-  if (kind === 'movie' || kind === 'tv') return href(`/${kind}/${id}`);
+  const id = String(item.id || item.mal_id || '');
+  if (opts.watchDirect) return href(`/watch/${id}/${opts.epNum || item.ep_num || 1}`);
   return href(`/anime/${id}`);
 }
 
@@ -256,12 +251,9 @@ function itemSubtitle(item, opts) {
   const bits = [];
   if (item?.year) bits.push(item.year);
   const kind = item?.kind || item?.media_type;
-  if (kind === 'movie') bits.push('Movie');
-  else if (kind === 'tv') bits.push('Series');
-  else if (item?.status === 'RELEASING') bits.push('Airing');
+  if (item?.status === 'RELEASING') bits.push('Airing');
   else if (item?.status === 'NOT_YET_RELEASED') bits.push('Upcoming');
-  if (!kind && item?.format) bits.push(item.format);
-  if (item?.runtime && !kind) bits.push(`${item.runtime}m`);
+  if (item?.format) bits.push(item.format);
   if (item?.rating_tv) bits.push(item.rating_tv);
   return bits.filter(Boolean).join(' · ');
 }
@@ -269,7 +261,6 @@ function itemSubtitle(item, opts) {
 function cardMarkup(item, opts) {
   const title = getTitle(item);
   const poster = itemPoster(item);
-  const score = Number(item?.average_score || 0);
   const relationBadge = opts.relationBadge || '';
   const epBadge = opts.epBadge || (item?.ep_num ? `EP ${item.ep_num}` : '');
   const progress = Math.max(0, Math.min(100, Number(opts.progressPercent) || 0));
@@ -281,7 +272,6 @@ function cardMarkup(item, opts) {
           ? `<img src="${escapeHtml(poster)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" />`
           : `<span class="z-card-poster-empty"></span>`}
         <div class="z-card-top">
-          ${score > 0 ? `<span class="z-badge">${(score / 10).toFixed(1)}</span>` : '<span></span>'}
           ${relationBadge
             ? `<span class="z-badge z-badge-accent">${escapeHtml(relationBadge)}</span>`
             : epBadge ? `<span class="z-badge">${escapeHtml(epBadge)}</span>` : ''}
@@ -297,7 +287,7 @@ function cardMarkup(item, opts) {
 }
 
 /**
- * Poster card used by every grid/rail in both modes.
+ * Poster card used by anime search and relation grids.
  * Rendered by m3svelte's Card (ripple, focus ring, elevation and hover are the
  * real M3 behaviours) with the poster markup as its children.
  */
@@ -318,8 +308,7 @@ export function createCardElement(item, scope, opts = {}) {
     else navigate(routeForItem(item, opts));
   };
 
-  const isAnime = !['movie', 'tv'].includes(item?.kind || item?.media_type || '');
-  const history = opts.progressPercent === undefined && isAnime ? getHistoryEntry(item?.id) : null;
+  const history = opts.progressPercent === undefined ? getHistoryEntry(item?.id) : null;
   const progressPercent = opts.progressPercent !== undefined
     ? opts.progressPercent
     : (history && history.duration > 0 && history.progress > 0
@@ -363,15 +352,8 @@ export function createCardElement(item, scope, opts = {}) {
   return wrap;
 }
 
-/** Back-compat alias: the same card renders anime and cinema. */
+/** Semantic alias for anime result cards. */
 export const createAnimeCardElement = createCardElement;
-
-export function createCardSkeleton() {
-  const el = document.createElement('article');
-  el.className = 'z-card z-card--skeleton';
-  el.innerHTML = `<span class="z-card-host"><div class="z-skel-poster b-shimmer"></div><div class="z-skel-line b-shimmer"></div></span>`;
-  return el;
-}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Rails (Hulu-style peeking shelves) — arrows are real M3 icon buttons

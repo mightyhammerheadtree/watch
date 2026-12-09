@@ -1,77 +1,44 @@
 <!doctype html>
-<html lang="en" data-mode="anime" data-layout="desktop">
+<html lang="en" data-mode="anime">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>zoobra — anime, movies & TV</title>
-    <meta
-      name="description"
-      content="zoobra is one streaming app for anime, movies and TV shows — Material 3 interface, HD playback and a simulcast schedule."
-    />
-    <meta name="keywords" content="zoobra, anime streaming, watch anime, movies, tv shows, simulcast schedule" />
+    <title>b-anime — anime search & playback</title>
+    <meta name="description" content="Search anime, explore show details, and continue watching with b-anime." />
+    <meta name="keywords" content="b-anime, anime search, watch anime" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
-
-    <!-- Open Graph / Social -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="zoobra" />
-    <meta property="og:title" content="zoobra — anime, movies & TV" />
-    <meta property="og:description" content="One streaming app for anime, movies and TV shows." />
+    <meta property="og:site_name" content="b-anime" />
+    <meta property="og:title" content="b-anime — anime search & playback" />
+    <meta property="og:description" content="Search anime, explore show details, and continue watching." />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="zoobra — anime, movies & TV" />
-
-    <!-- Warm up the data + art hosts while the shell parses -->
+    <meta name="twitter:title" content="b-anime" />
     <link rel="preconnect" href="https://kitsu.io" crossorigin />
     <link rel="preconnect" href="https://media.kitsu.app" crossorigin />
     <link rel="preconnect" href="https://api.ani.zip" crossorigin />
-    <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
-    <link rel="preconnect" href="https://api.themoviedb.org" crossorigin />
-    <link rel="dns-prefetch" href="https://sdiudutweiotvhwpmyis.supabase.co" />
-
-    <!-- Styles, fonts & module preloads -->
     <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/manrope-latin.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/nunito-sans-latin.woff2" crossorigin />
-    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129d" />
+    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129e" />
     <link rel="modulepreload" href="./assets/m3svelte.js" />
     <link rel="modulepreload" href="./assets/app/main.js" />
   </head>
   <body data-mode="anime">
-    <!-- Instant Boot Splash -->
-    <div id="b-anime-boot" aria-hidden="true">
-      <div class="b-boot-inner"><span>zoobra</span></div>
-    </div>
-
-    <!-- Top App Bar: brand · mode switch · nav · search · actions -->
+    <div id="b-anime-boot" aria-hidden="true"><div class="b-boot-inner"><span>b-anime</span></div></div>
     <header class="z-header" id="z-header">
       <div class="z-header-inner">
-        <a href="./" class="z-brand" id="top-brand-link" aria-label="zoobra home">
-          <span class="z-brand-name">zoobra</span>
-        </a>
-
-        <div class="z-mode-switch" id="mode-switch" role="group" aria-label="Switch between anime and movies"></div>
-
-        <nav class="z-nav" id="top-nav" aria-label="Primary"></nav>
-
         <div class="z-search" id="top-search-wrap">
           <div class="z-search-field" id="top-search-field"></div>
           <div id="top-search-dropdown" class="z-qsearch" hidden></div>
         </div>
-
-        <div class="z-header-actions" id="header-actions"></div>
+        <div class="z-header-actions" aria-label="History tools">
+          <span id="history-upload-button"></span>
+          <span id="history-download-button"></span>
+          <input id="history-upload" type="file" accept=".txt,text/plain" hidden aria-label="Upload watch history" />
+        </div>
       </div>
     </header>
-
-    <!-- View stage -->
     <main class="z-main" id="b-anime-view" aria-live="polite"></main>
-
-    <!-- Mobile bottom navigation -->
-    <nav class="z-bottom-nav" id="bottom-nav" aria-label="Primary mobile"></nav>
-
-    <!-- First-visit layout chooser, mobile search sheet and dialogs -->
-    <div id="onboarding-host"></div>
-    <div id="mobile-search-host"></div>
-
-    <!-- zoobra Native ES Module App -->
-    <script type="module" src="./assets/app/main.js?v=20261129d"></script>
+    <script type="module" src="./assets/app/main.js?v=20261129e"></script>
   </body>
 </html>

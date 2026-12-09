@@ -1,586 +1,163 @@
 /**
- * zoobra — application shell
- *
- *   • Mode switch: anime (sage) ↔ cinema (clay)
- *   • Desktop top bar + mobile bottom navigation
- *   • First-visit desktop/mobile chooser (remembered, changeable in Settings)
- *   • Instant search that follows the active mode
+ * b-anime — focused anime search and playback shell.
+ * M3 Svelte components are used for all interactive controls.
  */
-import {
-  M3,
-  createScope,
-  mountWithClass,
-  escapeHtml,
-  initSnackbar,
-  toast
-} from './ui.js';
-import {
-  applyLayout,
-  applyMode,
-  completeOnboarding,
-  getMode,
-  getTitle,
-  needsOnboarding,
-  setMode,
-  subscribe
-} from './state.js';
+import { createScope, initSnackbar, toast, escapeHtml } from './ui.js';
+import { getTitle, getSettings, getHistory, importHistoryText } from './state.js';
 import { searchAnime } from './engine.js';
-import { searchCinema } from './movies.js';
-import { href, initRouter, navigate, onRouteChange, refreshRoute } from './router.js';
+import { href, initRouter, navigate, onRouteChange } from './router.js';
 import { initTheme, setTitle } from './theme.js';
-import {
-  renderAnimePage,
-  renderBrowsePage,
-  renderHistoryPage,
-  renderHomePage,
-  renderNotFoundPage,
-  renderSchedulePage,
-  renderSettingsPage,
-  renderWatchPage
-} from './pages.js';
-import {
-  renderCinemaBrowsePage,
-  renderCinemaHomePage,
-  renderCinemaTitlePage
-} from './cinema.js';
+import { renderBrowsePage, renderAnimePage, renderWatchPage, renderNotFoundPage } from './pages.js';
 
 initTheme();
 initSnackbar();
 
-const $ = (sel) => document.querySelector(sel);
-const navHost = $('#top-nav');
-const viewHost = $('#b-anime-view');
-const actionsHost = $('#header-actions');
-const modeHost = $('#mode-switch');
-const bottomHost = $('#bottom-nav');
-const searchWrap = $('#top-search-wrap');
-const searchFieldHost = $('#top-search-field');
-const searchDropdown = $('#top-search-dropdown');
+const viewHost = document.getElementById('b-anime-view');
+const searchHost = document.getElementById('top-search-field');
+const dropdown = document.getElementById('top-search-dropdown');
+const uploadInput = document.getElementById('history-upload');
+const headerScope = createScope();
+let pageScope = null;
+let searchTimer = 0;
+let requestNumber = 0;
 
-// ───────── Navigation per mode ─────────
-const ANIME_NAV = [
-  { id: 'home', label: 'Home', path: '/' },
-  { id: 'browse', label: 'Browse', path: '/browse' },
-  { id: 'schedule', label: 'Schedule', path: '/schedule' },
-  { id: 'history', label: 'History', path: '/history' },
-  { id: 'settings', label: 'Settings', path: '/settings' }
-];
-
-const CINEMA_NAV = [
-  { id: 'cinema-home', label: 'Home', path: '/movies' },
-  { id: 'cinema-movies', label: 'Movies', path: '/movies/browse?kind=movie' },
-  { id: 'cinema-tv', label: 'TV Shows', path: '/movies/browse?kind=tv' },
-  { id: 'settings', label: 'Settings', path: '/settings' }
-];
-
-function navItems() {
-  return getMode() === 'cinema' ? CINEMA_NAV : ANIME_NAV;
+function mountButton(slot, label, onClick, variant = 'text') {
+  headerScope.button(slot, { label, variant, size: 's', onclick: onClick });
 }
 
-function activeNavId(routeName) {
-  if (routeName === 'anime' || routeName === 'watch') return 'browse';
-  if (routeName === 'cinema-title') return /\/tv\/[^/]+\/?$/.test(location.pathname) ? 'cinema-tv' : 'cinema-movies';
-  if (routeName === 'cinema-browse') {
-    const kind = new URLSearchParams(location.search).get('kind') || 'movie';
-    return kind === 'tv' ? 'cinema-tv' : 'cinema-movies';
-  }
-  if (routeName === 'cinema-home') return 'cinema-home';
-  return routeName;
+function saveTextFile(filename, text) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// ───────── Brand ─────────
-const brandLink = document.getElementById('top-brand-link');
-if (brandLink) brandLink.setAttribute('href', href('/'));
-
-// ───────── Mode switch (two little pictures + labels) ─────────
-let modeScope = null;
-function renderModeSwitch() {
-  if (!modeHost) return;
-  modeScope?.destroy();
-  modeScope = createScope();
-  const active = getMode();
-  modeHost.innerHTML = '';
-
-  const items = [
-    { value: 'anime', label: 'Anime' },
-    { value: 'cinema', label: 'Movies' }
-  ];
-
-  items.forEach((item) => {
-    const host = document.createElement('span');
-    host.className = 'z-mode-btn-host';
-    modeHost.appendChild(host);
-    mountWithClass(modeScope, M3.Button, host, {
-      variant: 'text',
-      size: 'xs',
-      'aria-pressed': active === item.value ? 'true' : 'false',
-      'aria-label': item.value === 'cinema' ? 'Switch to movies & TV' : 'Switch to anime',
-      title: item.value === 'cinema' ? 'Switch to movies & TV' : 'Switch to anime',
-      children: M3.createRawSnippet(() => ({
-        render: () => `<span class="z-mode-btn-inner"><span class="z-mode-label">${item.label}</span></span>`
-      })),
-      onclick: () => switchMode(item.value)
-    }, `z-mode-btn${active === item.value ? ' is-active' : ''}`);
-  });
+function exportHistory() {
+  const rows = getHistory().map((entry) => {
+    const id = String(entry.anime_id || entry.id || '');
+    const episode = Math.max(1, Number(entry.ep_num) || 1);
+    const minute = Math.max(0, Math.floor((Number(entry.progress) || 0) / 60));
+    const server = String(entry.server || getSettings().default_server || 'bee');
+    return [id, episode, minute, server].join('\t');
+  }).filter((line) => line.split('\t')[0]);
+  const contents = ['B-ANIME-HISTORY\t1', 'id\tepisode\tminute\tserver', ...rows].join('\n') + '\n';
+  saveTextFile('b-anime-history.txt', contents);
+  toast(`${rows.length} show${rows.length === 1 ? '' : 's'} exported`);
 }
 
-function switchMode(next) {
-  if (next === getMode()) {
-    navigate(next === 'cinema' ? '/movies' : '/');
-    return;
-  }
-  setMode(next);
-  applyMode(next);
-  clearSearch();
-  renderChrome();
-  mountHeaderSearch();
-  navigate(next === 'cinema' ? '/movies' : '/');
+function uploadHistory() {
+  uploadInput?.click();
 }
 
-// ───────── Desktop nav / header actions / mobile bottom nav ─────────
-let chromeScope = null;
-let currentRouteName = 'home';
-
-function renderChrome() {
-  chromeScope?.destroy();
-  chromeScope = createScope();
-  const active = activeNavId(currentRouteName);
-  const items = navItems();
-  const layout = document.documentElement.dataset.layout || 'desktop';
-
-  // Desktop primary nav
-  if (navHost) {
-    navHost.innerHTML = '';
-    items.filter((item) => item.id !== 'settings').forEach((item) => {
-      const host = document.createElement('span');
-      navHost.appendChild(host);
-      mountWithClass(chromeScope, M3.Button, host, {
-        variant: 'text',
-        size: 'xs',
-        href: href(item.path),
-        'aria-current': active === item.id ? 'page' : undefined,
-        children: M3.createRawSnippet(() => ({ render: () => escapeHtml(item.label) }))
-      }, `z-nav-btn${active === item.id ? ' is-active' : ''}`);
+uploadInput?.addEventListener('change', async () => {
+  const file = uploadInput.files?.[0];
+  if (!file) return;
+  try {
+    const text = typeof file.text === 'function' ? await file.text() : await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Could not read that history file'));
+      reader.readAsText(file);
     });
-  }
-
-  // Header actions
-  if (actionsHost) {
-    actionsHost.innerHTML = '';
-    const searchHost = document.createElement('span');
-    searchHost.className = 'z-mobile-only';
-    actionsHost.appendChild(searchHost);
-    chromeScope.button(searchHost, {
-      label: 'Search',
-      variant: 'text',
-      size: 'xs',
-      onclick: () => openMobileSearch()
-    });
-
-    if (layout === 'desktop') {
-      const settingsHost = document.createElement('span');
-      actionsHost.appendChild(settingsHost);
-      chromeScope.button(settingsHost, {
-        label: 'Settings',
-        variant: 'text',
-        size: 'xs',
-        href: href('/settings')
-      });
-    }
-  }
-
-  // Mobile bottom navigation
-  if (bottomHost) {
-    bottomHost.innerHTML = '';
-    items.forEach((item) => {
-      const host = document.createElement('span');
-      bottomHost.appendChild(host);
-      mountWithClass(chromeScope, M3.Button, host, {
-        variant: 'text',
-        size: 'xs',
-        href: href(item.path),
-        'aria-current': active === item.id ? 'page' : undefined,
-        children: M3.createRawSnippet(() => ({
-          render: () => `<span class="z-bottom-inner"><span>${escapeHtml(item.label)}</span></span>`
-        }))
-      }, `z-bottom-btn${active === item.id ? ' is-active' : ''}`);
-    });
-  }
-
-  document.documentElement.dataset.layout = layout;
-}
-
-// ───────── Search ─────────
-let searchScope = null;
-let searchTimer = null;
-let searchSeq = 0;
-
-function clearSearch() {
-  if (searchTimer) clearTimeout(searchTimer);
-  if (searchDropdown) {
-    searchDropdown.hidden = true;
-    searchDropdown.innerHTML = '';
-  }
-  const input = searchFieldHost?.querySelector('input');
-  if (input) input.value = '';
-}
-
-function searchRoute(query) {
-  return getMode() === 'cinema'
-    ? `/movies/browse?q=${encodeURIComponent(query)}`
-    : `/browse?q=${encodeURIComponent(query)}`;
-}
-
-async function fetchQuickResults(query) {
-  if (getMode() === 'cinema') {
-    const res = await searchCinema(query, 1);
-    return (res.results || []).slice(0, 6);
-  }
-  const res = await searchAnime({ query, perPage: 6, page: 1 });
-  return (res.results || []).slice(0, 6);
-}
-
-function renderResults(host, items, query, scope) {
-  host.innerHTML = '';
-  if (!items.length) {
-    host.hidden = false;
-    host.innerHTML = `<p class="z-qsearch-empty">No matches for “${escapeHtml(query)}”</p>`;
-    return;
-  }
-  host.hidden = false;
-  items.forEach((item) => {
-    const row = document.createElement('div');
-    host.appendChild(row);
-    scope.mount(M3.ListItem, row, {
-      href: href(item.kind ? `/${item.kind}/${item.id}` : `/anime/${item.id}`),
-      headline: getTitle(item),
-      supporting: [item.year, item.kind === 'movie' ? 'Movie' : item.kind === 'tv' ? 'Series' : (item.format || 'Anime')].filter(Boolean).join(' · '),
-      lines: 2,
-      leading: M3.createRawSnippet(() => ({
-        render: () => `<img class="z-qsearch-thumb" src="${escapeHtml(item.poster || '')}" alt="" loading="lazy" />`
-      }))
-    });
-  });
-  const all = document.createElement('div');
-  host.appendChild(all);
-  scope.mount(M3.ListItem, all, {
-    href: href(searchRoute(query)),
-    headline: `See all results for “${query}”`
-  });
-}
-
-function searchBoxMarkup(placeholder) {
-  return `
-    <label class="z-search-box">
-      <input class="z-search-input" type="search" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}" autocomplete="off" spellcheck="false" />
-    </label>
-  `;
-}
-
-function mountHeaderSearch() {
-  if (!searchFieldHost) return;
-  searchScope?.destroy();
-  searchScope = createScope();
-  const modeLabel = getMode() === 'cinema' ? 'movies & TV' : 'anime';
-  searchFieldHost.innerHTML = searchBoxMarkup(`Search ${modeLabel}`);
-
-  const input = searchFieldHost.querySelector('input');
-  if (!input) return;
-
-  const closeDropdown = () => {
-    if (!searchDropdown) return;
-    searchDropdown.hidden = true;
-    searchDropdown.innerHTML = '';
-  };
-
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      const value = input.value.trim();
-      clearSearch();
-      navigate(value ? searchRoute(value) : (getMode() === 'cinema' ? '/movies/browse' : '/browse'));
-      return;
-    }
-    if (e.key === 'Escape') {
-      if (searchTimer) clearTimeout(searchTimer);
-      closeDropdown();
-      if (input.value) input.value = '';
-      else input.blur();
-    }
-  });
-
-  input.addEventListener('input', () => {
-    const value = input.value.trim();
-    if (searchTimer) clearTimeout(searchTimer);
-    if (value.length < 2) {
-      closeDropdown();
-      return;
-    }
-    searchTimer = setTimeout(async () => {
-      const seq = ++searchSeq;
-      try {
-        const items = await fetchQuickResults(value);
-        if (seq !== searchSeq) return;
-        renderResults(searchDropdown, items, value, searchScope);
-      } catch {}
-    }, 240);
-  });
-}
-
-document.addEventListener('click', (e) => {
-  if (!e.target?.closest?.('#top-search-wrap')) {
-    if (searchDropdown) {
-      searchDropdown.hidden = true;
-      searchDropdown.innerHTML = '';
-    }
+    const result = importHistoryText(text);
+    toast(`${result.imported} history entr${result.imported === 1 ? 'y' : 'ies'} imported`);
+    if (result.imported) navigate('/browse');
+  } catch (error) {
+    toast(error?.message || 'Could not read that history file');
+  } finally {
+    uploadInput.value = '';
   }
 });
 
-let closeMobileSearch = null;
+function buildHeader() {
+  if (!searchHost) return;
+  searchHost.innerHTML = `
+    <label class="z-search-box">
+      <input class="z-search-input" id="anime-search" type="search" placeholder="Search anime" aria-label="Search anime" autocomplete="off" spellcheck="false" />
+    </label>`;
+  const input = searchHost.querySelector('input');
+  const uploadSlot = document.getElementById('history-upload-button');
+  const downloadSlot = document.getElementById('history-download-button');
+  mountButton(uploadSlot, 'Upload', uploadHistory, 'text');
+  mountButton(downloadSlot, 'Download', exportHistory, 'text');
 
-function openMobileSearch() {
-  const host = document.getElementById('mobile-search-host');
-  if (!host) return;
-  host.innerHTML = `
-    <div class="z-sheet" role="dialog" aria-modal="true" aria-label="Search zoobra">
-      <div class="z-sheet-head">
-        <h2>Search</h2>
-        <span class="z-sheet-close"></span>
-      </div>
-      <div class="z-sheet-field" id="msearch-field"></div>
-      <div class="z-sheet-results" id="msearch-results"></div>
-    </div>
-  `;
-  const scope = createScope();
-  const field = host.querySelector('#msearch-field');
-  const results = host.querySelector('#msearch-results');
-  const close = () => {
-    scope.destroy();
-    host.innerHTML = '';
-    document.documentElement.classList.remove('z-sheet-open', 'z-locked');
-    if (closeMobileSearch === close) closeMobileSearch = null;
-  };
-  closeMobileSearch = close;
-  document.documentElement.classList.add('z-sheet-open', 'z-locked');
-  host.querySelector('.z-sheet')?.addEventListener('click', (e) => {
-    if (e.target === host.querySelector('.z-sheet')) close();
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const query = input.value.trim();
+      dropdown.hidden = true;
+      navigate(query ? `/browse?q=${encodeURIComponent(query)}` : '/browse');
+    } else if (event.key === 'Escape') {
+      dropdown.hidden = true;
+      input.blur();
+    }
   });
-  scope.button(host.querySelector('.z-sheet-close'), {
-    label: 'Close',
-    variant: 'text',
-    size: 's',
-    title: 'Close search',
-    onclick: close
-  });
-  host.querySelector('.z-sheet-close')?.addEventListener('click', close);
-
-  let timer = null;
-  const modeLabel = getMode() === 'cinema' ? 'movies & TV' : 'anime';
-  field.innerHTML = searchBoxMarkup(`Search ${modeLabel}`);
-  const mInput = field.querySelector('input');
-
-  mInput?.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    const value = mInput.value.trim();
-    if (!value) return;
-    close();
-    navigate(searchRoute(value));
-  });
-
-  mInput?.addEventListener('input', () => {
-    const value = mInput.value.trim();
-    if (timer) clearTimeout(timer);
-    if (value.length < 2) {
-      results.innerHTML = '';
+  input.addEventListener('input', () => {
+    const query = input.value.trim();
+    window.clearTimeout(searchTimer);
+    if (query.length < 2) {
+      dropdown.hidden = true;
+      dropdown.innerHTML = '';
       return;
     }
-    timer = setTimeout(async () => {
+    searchTimer = window.setTimeout(async () => {
+      const seq = ++requestNumber;
       try {
-        const items = await fetchQuickResults(value);
-        renderResults(results, items, value, scope);
-      } catch {}
+        const result = await searchAnime({ query, perPage: 6, page: 1 });
+        if (seq !== requestNumber) return;
+        const items = (result.results || []).slice(0, 6);
+        dropdown.innerHTML = items.length ? items.map((item) => `
+          <a class="z-qsearch-row" href="${href(`/anime/${encodeURIComponent(item.id)}`)}">
+            <img src="${escapeHtml(item.poster || '')}" alt="" loading="lazy" />
+            <span><strong>${escapeHtml(getTitle(item))}</strong><small>${escapeHtml([item.year, item.format, item.rating_tv].filter(Boolean).join(' · '))}</small></span>
+          </a>`).join('') : `<p class="z-qsearch-empty">No anime found</p>`;
+        dropdown.hidden = false;
+      } catch {
+        dropdown.hidden = true;
+      }
     }, 220);
   });
-
-  setTimeout(() => field.querySelector('input')?.focus(), 40);
 }
 
-// ───────── First-visit layout chooser ─────────
-let onboardScope = null;
-function openOnboarding() {
-  const host = document.getElementById('onboarding-host');
-  if (!host) return;
-  onboardScope?.destroy();
-  onboardScope = createScope();
-  const scope = onboardScope;
-  document.documentElement.classList.add('z-locked');
-  host.innerHTML = `
-    <div class="z-onboard" role="dialog" aria-modal="true" aria-labelledby="z-onboard-title">
-      <div class="z-onboard-inner">
-        <h1 id="z-onboard-title">Welcome to zoobra</h1>
-        <p class="z-onboard-sub">Anime and movies in one place. How are you watching today?</p>
-        <div class="z-onboard-choices">
-          <div class="z-onboard-choice" data-choice="desktop"></div>
-          <div class="z-onboard-choice" data-choice="mobile"></div>
-        </div>
-        <p class="z-onboard-note">You can switch any time in <strong>Settings → Appearance</strong>.</p>
-      </div>
-    </div>
-  `;
-
-  const choices = [
-    {
-      value: 'desktop',
-      title: 'Desktop',
-      body: 'Full top bar and wide poster grids. Best on a laptop, monitor or TV browser.'
-    },
-    {
-      value: 'mobile',
-      title: 'Mobile',
-      body: 'Compact header and bottom navigation. Best on a phone.'
-    }
-  ];
-
-  choices.forEach((choice) => {
-    const hostEl = host.querySelector(`[data-choice="${choice.value}"]`);
-    const cardHost = document.createElement('span');
-    cardHost.className = 'z-onboard-card-host';
-    hostEl.appendChild(cardHost);
-    mountWithClass(scope, M3.Card, cardHost, {
-      variant: 'elevated',
-      children: M3.createRawSnippet(() => ({
-        render: () => `<span class="z-onboard-card-inner">
-          <span class="z-onboard-name">${escapeHtml(choice.title)}</span>
-          <span class="z-onboard-body">${escapeHtml(choice.body)}</span>
-        </span>`
-      })),
-      onclick: () => {
-        if (onboardScope !== scope) return;
-        onboardScope = null;
-        completeOnboarding(choice.value);
-        applyLayout();
-        scope.destroy();
-        host.innerHTML = '';
-        document.documentElement.classList.remove('z-locked');
-        renderChrome();
-        if (currentRouteName === 'settings') refreshRoute();
-        toast(`${choice.title} layout saved — change it in Settings → Appearance`);
-      }
-    }, 'z-onboard-card');
-  });
-
-  setTimeout(() => host.querySelector('.z-onboard-card')?.focus?.(), 60);
-}
-
-// ───────── Settings → shell reactions ─────────
-const unsubSettings = subscribe('settings', () => {
-  applyMode(getMode());
-  renderModeSwitch();
-  renderChrome();
+buildHeader();
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('#top-search-wrap')) dropdown.hidden = true;
 });
 
-window.addEventListener('zoobra:layout', () => renderChrome());
-window.addEventListener('zoobra:onboard', () => openOnboarding());
-
-// ───────── Route dispatch ─────────
-let pageScope = null;
-
-// Shared routes (settings, history, 404) keep whatever mode is
-// active; only mode-specific sections force their identity.
-function routeMode(route) {
-  const name = String(route.name);
-  if (name.startsWith('cinema')) return 'cinema';
-  if (['home', 'browse', 'schedule', 'anime', 'watch'].includes(name)) return 'anime';
-  return getMode();
-}
-
-function renderRouteError(err) {
-  viewHost.innerHTML = `
-    <div class="z-page-error">
-      <h1>Something went sideways</h1>
-      <p>${escapeHtml(err?.message || 'This page could not be loaded.')}</p>
-      <span class="z-page-error-action"></span>
-    </div>
-  `;
-  const host = viewHost.querySelector('.z-page-error-action');
-  pageScope?.button(host, {
-    label: 'Try again',
-    variant: 'filled',
-    size: 's',
-    onclick: () => navigate(location.pathname + location.search)
-  });
+function showError(error) {
+  viewHost.innerHTML = `<section class="b-page-error"><h1>Could not open this page</h1><p>${escapeHtml(error?.message || 'Please try again.')}</p><button type="button" class="b-retry">Back to search</button></section>`;
+  viewHost.querySelector('.b-retry')?.addEventListener('click', () => navigate('/browse'));
 }
 
 onRouteChange(async (route) => {
-  // The saved identity wins on the bare home URL: a cinema visitor reloading
-  // the app lands on the movie home instead of being flipped to anime.
-  if (route.name === 'home' && getMode() === 'cinema') {
-    navigate('/movies', { replace: true });
-    return;
-  }
-  // Any navigation dismisses a full-screen mobile sheet.
-  try { closeMobileSearch?.(); } catch {}
-  closeMobileSearch = null;
-  if (searchDropdown) {
-    searchDropdown.hidden = true;
-    searchDropdown.innerHTML = '';
-  }
-
-  // Accent identity follows the section you are in.
-  const mode = routeMode(route);
-  if (getMode() !== mode) {
-    setMode(mode);
-    applyMode(mode);
-    renderModeSwitch();
-    mountHeaderSearch();
-  }
-
-  currentRouteName = route.name;
-  renderChrome();
-  setTitle('');
-
+  dropdown.hidden = true;
+  const input = document.getElementById('anime-search');
+  if (input && route.name === 'browse') input.value = route.query.get('q') || '';
+  setTitle(route.name === 'anime' ? '' : route.name === 'watch' ? 'Now Playing' : '');
   pageScope?.destroy();
   pageScope = createScope();
-
   try {
-    if (route.name === 'home') await renderHomePage(viewHost, pageScope);
-    else if (route.name === 'browse') await renderBrowsePage(viewHost, pageScope, route);
-    else if (route.name === 'schedule') await renderSchedulePage(viewHost, pageScope);
+    if (route.name === 'browse') await renderBrowsePage(viewHost, pageScope, route);
     else if (route.name === 'anime') await renderAnimePage(viewHost, pageScope, route);
     else if (route.name === 'watch') await renderWatchPage(viewHost, pageScope, route);
-    else if (route.name === 'history') await renderHistoryPage(viewHost, pageScope);
-    else if (route.name === 'settings') await renderSettingsPage(viewHost, pageScope);
-    else if (route.name === 'cinema-home') await renderCinemaHomePage(viewHost, pageScope);
-    else if (route.name === 'cinema-browse') await renderCinemaBrowsePage(viewHost, pageScope, route);
-    else if (route.name === 'cinema-title') await renderCinemaTitlePage(viewHost, pageScope, route);
     else await renderNotFoundPage(viewHost, pageScope);
-  } catch (err) {
-    console.error('[zoobra] route render error:', err);
-    renderRouteError(err);
+  } catch (error) {
+    console.error('[b-anime] route error', error);
+    showError(error);
   }
 });
 
-// ───────── Boot ─────────
-renderModeSwitch();
-mountHeaderSearch();
-renderChrome();
 initRouter();
-
-if (needsOnboarding()) {
-  openOnboarding();
-} else {
-  document.documentElement.dataset.layout = document.documentElement.dataset.layout || 'desktop';
+const boot = document.getElementById('b-anime-boot');
+if (boot) {
+  boot.classList.add('is-done');
+  setTimeout(() => boot.remove(), 180);
 }
-
-const bootEl = document.getElementById('b-anime-boot');
-if (bootEl) {
-  bootEl.classList.add('is-done');
-  setTimeout(() => bootEl.remove(), 260);
-}
-
-// Keep the shell tidy on unload
 window.addEventListener('pagehide', () => {
-  modeScope?.destroy();
-  chromeScope?.destroy();
-  searchScope?.destroy();
-  unsubSettings?.();
+  pageScope?.destroy();
+  headerScope.destroy();
+  if (searchTimer) clearTimeout(searchTimer);
 });

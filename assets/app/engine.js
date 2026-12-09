@@ -1,11 +1,10 @@
 /**
- * zoobra — client-side anime engine: multi-source metadata, schedule, community & streams
+ * b-anime — client-side anime search, metadata, and playback engine
  *
  * Sources:
- *  - Metadata, Search, Browse, Franchise & Recommendations: Kitsu JSON:API (CORS-open, key-less)
+ *  - Anime search, details, franchise & recommendations: Kitsu JSON:API (CORS-open, key-less)
  *  - ID Mapping & Episode Metadata: ani.zip
  *  - HD Transparent ClearLogos: TMDB + ani.zip
- *  - Live Weekly Airing Schedule: ReAnime (with Kitsu airing fallback)
  *  - Streams: Bee / Kissa / GG (native HLS or MP4) then Mega / Zoro (sandboxed embeds)
  *  - Network Resilience: Direct fetch with per-host timeouts and cached fallbacks
  */
@@ -226,13 +225,11 @@ function mapKitsuAnime(malId, node) {
       : 'FINISHED';
   const subtypeMap = { tv: 'TV', movie: 'MOVIE', ova: 'OVA', ona: 'ONA', special: 'SPECIAL', music: 'MUSIC' };
   const fmt = subtypeMap[String(a.subtype || 'tv').toLowerCase()] || 'TV';
-  const score = Math.round(Number(a.averageRating) || 0);
   malSourcedIds.add(String(malId));
 
   const guideRating = ratingFromGuide(a.ageRatingGuide, a.ageRating, fmt === 'MOVIE');
   const rating_tv = guideRating.label;
   const rating_level = guideRating.level;
-  const rating_exact = Boolean(GUIDE_RATING_MAP[String(a.ageRatingGuide || '').trim()]);
 
   return {
     id: String(malId),
@@ -247,11 +244,10 @@ function mapKitsuAnime(malId, node) {
     },
     format: fmt,
     season: String(a.season || '').toUpperCase() || '',
-    year: Number(String(a.startDate || '').slice(0, 4)) || new Date().getFullYear(),
+    year: Number(String(a.startDate || '').slice(0, 4)) || 0,
     status,
-    average_score: score,
     total_eps: a.episodeCount || 0,
-    duration: a.episodeLength || 24,
+    duration: Number(a.episodeLength) || (fmt === 'MOVIE' ? 0 : 24),
     cover_image: { extraLarge: posterLarge, large: posterLarge, medium: poster, small: poster },
     img: poster,
     poster,
@@ -267,8 +263,6 @@ function mapKitsuAnime(malId, node) {
     age_rating_guide: a.ageRatingGuide || '',
     rating_tv,
     rating_level,
-    rating_exact,
-    is_adult: /18/.test(String(a.ageRatingGuide || '')) || /^(R18|RX)$/i.test(String(a.ageRating || ''))
   };
 }
 
@@ -297,34 +291,10 @@ function mapKitsuList(json) {
       }
       if (!malId) continue;
       const a = node.attributes || {};
-      if (/\brx\b|18\+|hentai/i.test(String(a.ageRating || ''))) continue;
       out.push(mapKitsuAnime(malId, node));
     } catch {}
   }
   return out;
-}
-
-async function kitsuList(kind, limit = 20) {
-  limit = Math.min(limit, 20);
-  const now = new Date();
-  const seasons = ['winter', 'spring', 'summer', 'fall'];
-  const curSeason = seasons[Math.floor(((now.getMonth() + 1) % 12) / 3)];
-  const curYear = now.getFullYear();
-
-  let path = '';
-  if (kind === 'top') path = `/anime?sort=-averageRating&page[limit]=${limit}&include=mappings`;
-  else if (kind === 'popular') path = `/anime?sort=-userCount&page[limit]=${limit}&include=mappings`;
-  else if (kind === 'seasonal') path = `/anime?filter[season]=${curSeason}&filter[seasonYear]=${curYear}&sort=-userCount&page[limit]=${limit}&include=mappings`;
-  else if (kind === 'trending') path = `/anime?filter[status]=current&sort=-userCount&page[limit]=${limit}&include=mappings`;
-  else if (kind === 'upcoming') path = `/anime?filter[status]=upcoming&sort=-userCount&page[limit]=${limit}&include=mappings`;
-  if (!path) return [];
-
-  try {
-    const json = await kitsuFetch(path, 9000);
-    return mapKitsuList(json).slice(0, limit);
-  } catch {
-    return [];
-  }
 }
 
 // ───────── AniZip ID Mappings & ClearLogo ─────────
@@ -510,152 +480,41 @@ export async function getAnimeLogo(animeId) {
   return null;
 }
 
-async function attachClearLogos(list, count = 8) {
-  if (!Array.isArray(list) || !list.length) return;
-  await Promise.allSettled(
-    list.slice(0, count).map(async (item) => {
-      if (!item || item.clear_logo !== undefined) return;
-      const logo = await getAnimeLogo(item.id || item.mal_id || item.anilist_id);
-      item.clear_logo = logo || '';
-    })
-  );
-}
-
-// ───────── Home, Recent, Search & Browse ─────────
-export async function getHome() {
-  const CACHE_KEY = 'b-anime_cache_home_v1';
-  const TTL = 30 * 60 * 1000;
-
-  const fresh = getCached(CACHE_KEY, 'local');
-  if (fresh && (fresh.trending?.length || fresh.popular?.length)) return fresh;
-
-  const stale = getStaleCached(CACHE_KEY, 'local');
-
-  const fetchNow = () =>
-    dedupe('home_fetch', async () => {
-      const [top, popular, seasonal, trending, upcoming] = await Promise.all([
-        kitsuList('top', 20),
-        kitsuList('popular', 20),
-        kitsuList('seasonal', 20),
-        kitsuList('trending', 16),
-        kitsuList('upcoming', 16)
-      ]);
-      const fallback = top.length ? top : (popular.length ? popular : seasonal);
-      const result = {
-        trending: trending.length ? trending : fallback.slice(0, 16),
-        seasonal: seasonal.length ? seasonal : fallback,
-        popular: popular.length ? popular : fallback,
-        top: top.length ? top : fallback,
-        upcoming: upcoming.length ? upcoming : fallback.slice(4, 20)
-      };
-      if (result.trending.length || result.popular.length) {
-        setCached(CACHE_KEY, result, TTL, 'local');
-      }
-      // Clear logos are decorative hero art: hydrate them in the background
-      // and re-persist, instead of blocking the first shelf paint on the
-      // per-title AniZip + TMDB lookups.
-      attachClearLogos(result.trending, 6)
-        .then(() => {
-          if (result.trending.length || result.popular.length) {
-            setCached(CACHE_KEY, result, TTL, 'local');
-          }
-        })
-        .catch(() => {});
-      return result;
-    });
-
-  if (stale && (stale.trending?.length || stale.popular?.length)) {
-    fetchNow().catch(() => {});
-    return stale;
-  }
-  return fetchNow();
-}
-
+// ───────── Anime search and catalogue ─────────
 export async function searchAnime(params = {}) {
   if (typeof params === 'string') params = { query: params };
   const page = Math.max(1, Number(params.page) || 1);
   const perPage = Math.min(Math.max(Number(params.per_page || params.perPage || 20), 1), 20);
   const query = String(params.query || params.search || '').trim();
-  const sortRaw = String(params.sort || 'POPULARITY_DESC').toLowerCase();
-  const format = String(params.format || '').trim().toLowerCase();
-  const season = String(params.season || '').trim().toLowerCase();
-  const year = Number(params.year) || 0;
-  const status = String(params.status || '').trim().toUpperCase();
   const genres = Array.isArray(params.genres)
     ? params.genres
-    : String(params.genres || '').split(',').map((g) => g.trim()).filter(Boolean);
-
-  const keyObj = { page, perPage, query, sortRaw, format, season, year, status, genres };
-  const cacheKey = `b-anime_cache_search_${JSON.stringify(keyObj)}`;
+    : String(params.genres || '').split(',').map((genre) => genre.trim()).filter(Boolean);
+  const key = JSON.stringify({ page, perPage, query, genres });
+  const cacheKey = `b-anime_cache_search_${key}`;
   const cached = getCached(cacheKey, 'session');
   if (cached?.results) return cached;
 
   return dedupe(cacheKey, async () => {
     const parts = [];
     if (query) parts.push(`filter[text]=${encodeURIComponent(query)}`);
-
-    let catSlugs = [];
-    for (const gRaw of genres) {
-      const g = gRaw.toLowerCase();
-      let slug = GENRE_TO_KITSU[g];
-      if (!slug && /^[a-z0-9 &-]+$/.test(g)) slug = g.replace(/[^a-z0-9]+/g, '-');
-      if (slug) catSlugs.push(slug);
-    }
-    catSlugs = Array.from(new Set(catSlugs)).slice(0, 3);
-    if (catSlugs.length) parts.push(`filter[categories]=${catSlugs.join(',')}`);
-
-    if (format) {
-      if (['tv', 'movie', 'ova', 'ona', 'special', 'music'].includes(format)) {
-        parts.push(`filter[subtype]=${format}`);
-      } else if (format === 'tv_short') {
-        parts.push('filter[subtype]=tv');
-      }
-    }
-
-    if (season && ['winter', 'spring', 'summer', 'fall'].includes(season)) {
-      parts.push(`filter[season]=${season}`);
-    }
-    if (year > 1950) {
-      parts.push(`filter[seasonYear]=${year}`);
-    }
-    if (!season && !year && status) {
-      const stMap = { RELEASING: 'current', FINISHED: 'finished', NOT_YET_RELEASED: 'upcoming' };
-      if (stMap[status]) parts.push(`filter[status]=${stMap[status]}`);
-    }
-
-    let sort = 'sort=-userCount';
-    if (sortRaw.includes('score') || sortRaw.includes('rating') || sortRaw === 'top') {
-      sort = 'sort=-averageRating';
-    } else if (sortRaw.includes('date') || sortRaw.includes('release') || sortRaw === 'newest') {
-      sort = 'sort=-startDate';
-    } else if ((sortRaw.includes('trend') || sortRaw.includes('airing')) && !query && !catSlugs.length && !status && !season && !year) {
-      parts.push('filter[status]=current');
-    }
-
+    const categories = [...new Set(genres.map((value) => GENRE_TO_KITSU[value.toLowerCase()] || value.toLowerCase().replace(/[^a-z0-9]+/g, '-')).filter(Boolean))].slice(0, 3);
+    if (categories.length) parts.push(`filter[categories]=${categories.join(',')}`);
     const offset = (page - 1) * perPage;
-    const fullQuery = [...parts, `page[limit]=${perPage}`, `page[offset]=${offset}`, 'include=mappings', sort].join('&');
+    const paging = [`page[limit]=${perPage}`, `page[offset]=${offset}`, 'include=mappings', 'sort=-userCount'];
+    const request = (filters) => kitsuFetch(`/anime?${[...filters, ...paging].join('&')}`, 9000);
 
     try {
-      const json = await kitsuFetch(`/anime?${fullQuery}`, 9000);
+      let json = await request(parts);
       let results = mapKitsuList(json);
-      let count = Number(json?.meta?.count) || 0;
-
-      if (catSlugs.length > 1 && !results.length) {
-        const relaxed = parts.filter((p) => !p.startsWith('filter[categories]='));
-        relaxed.push(`filter[categories]=${catSlugs[0]}`);
-        const j2 = await kitsuFetch(`/anime?${[...relaxed, `page[limit]=${perPage}`, `page[offset]=${offset}`, 'include=mappings', sort].join('&')}`, 9000);
-        results = mapKitsuList(j2);
-        count = Number(j2?.meta?.count) || 0;
+      let total = Number(json?.meta?.count) || 0;
+      if (categories.length > 1 && !results.length) {
+        json = await request([...parts.filter((part) => !part.startsWith('filter[categories]=')), `filter[categories]=${categories[0]}`]);
+        results = mapKitsuList(json);
+        total = Number(json?.meta?.count) || 0;
       }
-
-      const data = {
-        results,
-        total: count,
-        current_page: page,
-        has_next_page: offset + results.length < count && results.length > 0
-      };
-      if (results.length) setCached(cacheKey, data, 15 * 60 * 1000, 'session');
-      return data;
+      const result = { results, total, current_page: page, has_next_page: offset + results.length < total && results.length > 0 };
+      if (results.length) setCached(cacheKey, result, 15 * 60 * 1000, 'session');
+      return result;
     } catch {
       return { results: [], total: 0, current_page: page, has_next_page: false };
     }
@@ -1037,137 +896,6 @@ export async function getAnimeEpisodes(animeId) {
     setCached(cacheKey, fallbackEps, 2 * 3600 * 1000, 'local');
     return fallbackEps;
   });
-}
-
-// ───────── Weekly Airing Schedule (ReAnime + Kitsu Airing Fallback) ─────────
-export async function getSchedule() {
-  const CACHE_KEY = 'b-anime_cache_schedule_v1';
-  const cached = getCached(CACHE_KEY, 'local');
-  if (Array.isArray(cached) && cached.length) return cached;
-
-  return dedupe('schedule_fetch', async () => {
-    let tz = 'UTC';
-    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch {}
-    const tzParam = encodeURIComponent(tz);
-
-    try {
-      const [resPrev, resCurr, resNext] = await Promise.allSettled([
-        resilientFetch(`https://reanime.to/api/v1/schedule?tz=${tzParam}&week=-1`, {}, 7000).then((r) => (r.ok ? r.json() : null)),
-        resilientFetch(`https://reanime.to/api/v1/schedule?tz=${tzParam}&week=0`, {}, 7000).then((r) => (r.ok ? r.json() : null)),
-        resilientFetch(`https://reanime.to/api/v1/schedule?tz=${tzParam}&week=1`, {}, 7000).then((r) => (r.ok ? r.json() : null))
-      ]);
-
-      const days = [];
-      for (const r of [resPrev, resCurr, resNext]) {
-        if (r.status === 'fulfilled' && Array.isArray(r.value?.schedule)) {
-          days.push(...r.value.schedule);
-        }
-      }
-
-      if (days.length) {
-        const items = [];
-        const seen = new Set();
-        for (const day of days) {
-          for (const ep of (day.episodes || [])) {
-            const airType = String(ep.air_type || 'sub').toLowerCase();
-            if (airType === 'raw') continue;
-            // Prefer mal_id when present so Kitsu detail pages resolve in 1 hop
-            const primaryId = String(ep.mal_id || ep.anilist_id || ep.anime_id || '');
-            if (!primaryId) continue;
-            const key = `${primaryId}_${ep.episode_number}_${airType}_${ep.episode_date}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-
-            const airDate = ep.episode_date ? new Date(ep.episode_date) : new Date();
-            const airMs = !isNaN(airDate.getTime()) ? airDate.getTime() : Date.now();
-            const cover = ep.cover_image?.extra_large || ep.cover_image?.large || ep.cover_image?.medium || '';
-
-            items.push({
-              id: primaryId,
-              anime_id: primaryId,
-              anilist_id: ep.anilist_id || null,
-              mal_id: ep.mal_id || null,
-              airing_at: airMs,
-              airing_time: airDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              episode: Number(ep.episode_number) || 1,
-              air_type: airType,
-              is_dub: airType === 'dub',
-              title: {
-                english: ep.title?.english || ep.title?.romaji || ep.title?.user_preferred || 'Untitled',
-                romaji: ep.title?.romaji || ep.title?.english || 'Untitled',
-                native: ep.title?.native || ''
-              },
-              poster: cover,
-              img: cover,
-              cover_image: { large: cover, medium: cover, small: cover },
-              format: ep.format || 'TV',
-              average_score: ep.average_score || 0,
-              delayed: ep.airing_status === 'delayed-air' ? (ep.delayed_text || 'Delayed') : null
-            });
-          }
-        }
-        if (items.length) {
-          items.sort((a, b) => a.airing_at - b.airing_at);
-          setCached(CACHE_KEY, items, 45 * 60 * 1000, 'local');
-          return items;
-        }
-      }
-    } catch {}
-
-    // Resilient fallback: derive weekly airing schedule from Kitsu's currently-airing shows + start_date weekday!
-    try {
-      const [p1, p2] = await Promise.all([
-        kitsuFetch('/anime?filter[status]=current&sort=-userCount&page[limit]=20&page[offset]=0&include=mappings', 8500),
-        kitsuFetch('/anime?filter[status]=current&sort=-userCount&page[limit]=20&page[offset]=20&include=mappings', 8500).catch(() => ({ data: [] }))
-      ]);
-      const airing = [...mapKitsuList(p1), ...mapKitsuList(p2)];
-      const now = new Date();
-      const startOfWeek = new Date(now);
-      startOfWeek.setHours(0, 0, 0, 0);
-      startOfWeek.setDate(now.getDate() - now.getDay());
-
-      const fallbackItems = airing.map((card, i) => {
-        const sd = card.start_date ? new Date(card.start_date + 'T15:00:00Z') : null;
-        const dow = sd && !isNaN(sd.getTime()) ? sd.getDay() : (i % 7);
-        const slot = new Date(startOfWeek);
-        slot.setDate(startOfWeek.getDate() + dow);
-        slot.setHours(12 + (i % 10), (i * 15) % 60, 0, 0);
-        let epNum = 1;
-        if (sd && !isNaN(sd.getTime())) {
-          const w = Math.floor((slot.getTime() - sd.getTime()) / (7 * 86400 * 1000)) + 1;
-          if (w > 0 && w < 2000) epNum = w;
-        }
-        return {
-          ...card,
-          anime_id: card.id,
-          airing_at: slot.getTime(),
-          airing_time: slot.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          episode: epNum,
-          air_type: 'sub',
-          is_dub: false,
-          delayed: null
-        };
-      });
-      fallbackItems.sort((a, b) => a.airing_at - b.airing_at);
-      if (fallbackItems.length) setCached(CACHE_KEY, fallbackItems, 30 * 60 * 1000, 'local');
-      return fallbackItems;
-    } catch {
-      return [];
-    }
-  });
-}
-
-export async function getRandomAnime() {
-  const home = await getHome();
-  const pool = [
-    ...(home.trending || []),
-    ...(home.seasonal || []),
-    ...(home.popular || []),
-    ...(home.top || [])
-  ];
-  if (!pool.length) return '21';
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  return String(pick.id || '21');
 }
 
 // ───────── Stream Providers & Resolution ─────────
@@ -1609,14 +1337,11 @@ export async function searchGifs(query = '') {
   ];
 }
 
-// Expose global reference for debugging/console inspection
+// Expose the anime catalogue and playback API for debugging.
 window.BAnimeEngine = {
-  getHome,
   searchAnime,
   getAnimeInfo,
   getAnimeEpisodes,
-  getSchedule,
-  getRandomAnime,
   getServers,
   resolveStream,
   getDownloadLinks,

@@ -75,9 +75,11 @@ export function mountPlayer(container, {
   onEnded,
   onPrev,
   onNext,
-  onStreamError
+  onStreamError,
+  server = 'bee'
 }) {
   const scope = createScope();
+  const persistProgress = (time, duration, complete = false) => saveWatchProgress(anime, epNum, time, duration, complete, server);
   container.innerHTML = '';
 
   if (!stream || !stream.ok || !stream.url) {
@@ -114,6 +116,20 @@ export function mountPlayer(container, {
     // install anything behind the user's back.
     iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
     const lowerUrl = stream.url.toLowerCase();
+    const sendIframeSeek = (seconds) => {
+      try {
+        iframe.contentWindow?.postMessage({ command: 'seek', value: seconds }, '*');
+        iframe.contentWindow?.postMessage({ event: 'seek', time: seconds, value: seconds }, '*');
+        iframe.contentWindow?.postMessage(JSON.stringify({ command: 'seek', value: seconds }), '*');
+      } catch {}
+    };
+    const seekTimers = [];
+    const applySavedPosition = () => {
+      if (Number(startAt) > 0) [450, 1300, 2800].forEach((delay) => {
+        seekTimers.push(setTimeout(() => sendIframeSeek(Number(startAt)), delay));
+      });
+    };
+    iframe.addEventListener('load', applySavedPosition);
 
     iframe.src = stream.url;
     wrap.appendChild(iframe);
@@ -123,7 +139,7 @@ export function mountPlayer(container, {
     let duration = (Number(anime?.duration) || 24) * 60;
 
     // Save initial entry in watch history
-    saveWatchProgress(anime, epNum, playhead, duration, false);
+    persistProgress(playhead, duration, false);
 
     const onMessage = (e) => {
       let d = e.data;
@@ -139,10 +155,10 @@ export function mountPlayer(container, {
         const dur = Number(d.duration ?? d.data?.duration);
         if (!isNaN(cur) && cur >= 0) playhead = cur;
         if (!isNaN(dur) && dur > 60) duration = dur;
-        saveWatchProgress(anime, epNum, playhead, duration, false);
+        persistProgress(playhead, duration, false);
       }
       if (d.event === 'complete' || (d.channel === 'megacloud' && d.event === 'complete')) {
-        saveWatchProgress(anime, epNum, duration, duration, true);
+        persistProgress(duration, duration, true);
         if (getSettings().autoplay_next) onEnded?.();
       }
 
@@ -150,11 +166,11 @@ export function mountPlayer(container, {
       if (typeof d.currentTime === 'number') {
         playhead = d.currentTime;
         if (typeof d.duration === 'number' && d.duration > 60) duration = d.duration;
-        saveWatchProgress(anime, epNum, playhead, duration, false);
+        persistProgress(playhead, duration, false);
       }
       const isEnded = String(d.playerStatus || d.event || d.status || '').toLowerCase() === 'ended';
       if (isEnded) {
-        saveWatchProgress(anime, epNum, duration, duration, true);
+        persistProgress(duration, duration, true);
         if (getSettings().autoplay_next) onEnded?.();
       }
 
@@ -165,10 +181,10 @@ export function mountPlayer(container, {
           const dur = Number(d.data.duration);
           if (!isNaN(cur) && cur >= 0) playhead = cur;
           if (!isNaN(dur) && dur > 60) duration = dur;
-          saveWatchProgress(anime, epNum, playhead, duration, false);
+          persistProgress(playhead, duration, false);
         }
         if (d.name === 'ended') {
-          saveWatchProgress(anime, epNum, duration, duration, true);
+          persistProgress(duration, duration, true);
           if (getSettings().autoplay_next) onEnded?.();
         }
         if (d.name === 'next') onNext?.();
@@ -184,21 +200,17 @@ export function mountPlayer(container, {
           iframe.contentWindow?.postMessage({ command: 'getTime' }, '*');
         } else {
           playhead = Math.min(duration - 5, playhead + 5);
-          saveWatchProgress(anime, epNum, playhead, duration, false);
+          persistProgress(playhead, duration, false);
         }
       } catch {}
     }, 5000);
 
-    activeSeekFn = (sec) => {
-      try {
-        iframe.contentWindow?.postMessage({ command: 'seek', value: sec }, '*');
-        iframe.contentWindow?.postMessage({ event: 'seek', time: sec, value: sec }, '*');
-        iframe.contentWindow?.postMessage(JSON.stringify({ command: 'seek', value: sec }), '*');
-      } catch {}
-    };
+    activeSeekFn = sendIframeSeek;
 
     scope.onCleanup(() => {
       window.removeEventListener('message', onMessage);
+      iframe.removeEventListener('load', applySavedPosition);
+      seekTimers.forEach((timer) => clearTimeout(timer));
       clearInterval(pollTimer);
       if (activeSeekFn) activeSeekFn = null;
     });
@@ -506,12 +518,12 @@ export function mountPlayer(container, {
     // Throttled progress persistence every 5s
     if (Math.abs(cur - lastSavedSec) >= 5 && cur > 3) {
       lastSavedSec = cur;
-      saveWatchProgress(anime, epNum, cur, dur || 1440, false);
+      persistProgress(cur, dur || 1440, false);
     }
   });
 
   video.addEventListener('ended', () => {
-    saveWatchProgress(anime, epNum, video.duration || 1440, video.duration || 1440, true);
+    persistProgress(video.duration || 1440, video.duration || 1440, true);
     if (getSettings().autoplay_next) onEnded?.();
   });
 

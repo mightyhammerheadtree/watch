@@ -4,8 +4,9 @@
 
 ## Interface
 
-- The top bar contains only **Search**, **Upload**, and **Download**.
-- Search results fill the main area; there are no home-feed, discovery, schedule, history, settings, or cinema sections.
+- The compact top bar provides **Search**, history **Upload/Download**, and a **Settings** drawer, following the Read-style shell.
+- Search results fill the main area; there are no home-feed, discovery, schedule, or cinema sections.
+- Settings expose automatic/direct/Pulsar/Wisp networking and the saved preferred playback server.
 - Anime detail pages present artwork and a clear logo when available, release year, airing status, display-only age rating, season count, synopsis, genres, episodes, related anime, and recommendations. Scores and episode totals are not shown.
 - Player preferences live beside the player: audio, server, autoplay, auto-next, auto-skip, ambient artwork, and history recording.
 - The UI uses m3svelte Material 3 controls and responsive CSS with regular browser-supported layout primitives.
@@ -17,10 +18,16 @@ Progress is saved locally at minute precision; repeated player updates within th
 ```text
 B-ANIME-HISTORY	1
 id	episode	minute	server
-21	1022	21	bee
+21	1022	21	reanime
 ```
 
-Each row represents the most recently watched episode for one anime. The server field is the provider ID (`bee`, `kissa`, `animegg`, `mega`, or `zoro`). Uploading a file merges its entries into local history. When that show is resumed, b-anime opens the saved episode at the saved minute and selects its saved provider.
+Each row represents the most recently watched episode for one anime. The server field is the provider ID (for example, `reanime`, `strmcx`, `animegg`, `mega`, or `zoro`). Uploading a file merges its entries into local history. Older `bee` and `kissa` values migrate to `reanime` and `mkissa`. When that show is resumed, b-anime opens the saved episode at the saved minute and selects its saved provider.
+
+## Playback sources and networking
+
+The server picker now includes Reanime, StreamCX, AniPM Beta, AniPM, Aniyan, AnimeGG, PirateX, Shiro/Roo, AniKoto, TryEmbed, MKissa, MegaPlay, and Zoro. The Animetsu API resolvers use AniList IDs and tunnel-first requests; API stream URLs are wrapped with the provided `/proxy` endpoint and Animetsu referrer/origin parameters. Shiro, TryEmbed, MegaPlay, and Zoro use their listed API or embed formats. Upstream availability and response formats can change; successful source resolution is not guaranteed.
+
+The supplied notes only gave FlixCloud's home page and an incomplete ADP `/e/...` path, so those two are not exposed as episode servers rather than opening a non-player page or guessing an ID format. Animetsu's API may reject requests from non-allowed origins; tunnel requests send the Animetsu referrer/origin headers where possible, but the API can still deny them.
 
 ## Run it
 
@@ -30,7 +37,9 @@ Serve the repository with any static web server that falls back to `index.html` 
 python3 -m http.server 3000
 ```
 
-There is no build step. The app uses Kitsu and ani.zip for anime metadata and episode streams; all application assets are served locally.
+There is no build step. Anime catalogue and metadata requests use the browser directly where possible, then fall back to Pulsar and Wisp through the bundled libcurl transport. Failed poster/image requests also retry through the configured network backends. Relay availability and upstream provider behavior can still prevent a request from succeeding.
+
+A third-party player iframe makes its own browser requests; routing the app's parent-page requests through Pulsar/Wisp does **not** tunnel the iframe's internal media, script, cookie, or WebSocket traffic. The embed is sandboxed with additional popup permissions and offers an external-player link as a fallback, but this is not a full iframe proxy.
 
 ## Code map
 
@@ -39,7 +48,10 @@ There is no build step. The app uses Kitsu and ani.zip for anime metadata and ep
 | `assets/app/main.js` | Search header, history import/export, route dispatch |
 | `assets/app/pages.js` | Search, anime detail, and watch pages |
 | `assets/app/engine.js` | Anime catalogue, metadata, logos, episodes, and stream resolution |
+| `assets/app/net.js` | Direct/Pulsar/Wisp request fallback, image transport, and settings |
+| `assets/app/pulsar.js` | WebRTC DataChannel client for Pulsar transport |
+| `assets/app/vendor/` | Bundled libcurl.js module and WASM used by tunnel transports |
 | `assets/app/player.js` | Native and sandboxed playback, minute-based progress updates |
-| `assets/app/state.js` | Playback preferences, display-only ratings, local watch history |
+| `assets/app/state.js` | Network/playback preferences, display-only ratings, local watch history |
 | `assets/app/ui.js` | m3svelte mounts, cards, dialogs, and notifications |
 | `assets/app/styles.css` | Material 3 theme, responsive workspace, detail and player styles |

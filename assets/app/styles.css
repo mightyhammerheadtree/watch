@@ -1715,3 +1715,26 @@ body::before {
   .b-player-settings { align-items: flex-start; width: 100%; }
   .b-watch-deck-top { align-items: flex-start; }
 }
+
+/* Read-inspired settings drawer and compact network controls. */
+#settings-backdrop { position:fixed; inset:0; z-index:119; background:#000b; backdrop-filter:blur(3px); }
+#settings-drawer[hidden],#settings-backdrop[hidden] { display:none; }
+#settings-drawer { position:fixed; inset:0 auto 0 0; z-index:120; width:min(26rem,92vw); overflow:auto; padding:1rem 1.2rem max(1.2rem,env(safe-area-inset-bottom)); border-right:1px solid #303030; background:#090909; box-shadow:1rem 0 4rem #0009; }
+.drawer-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:1rem; }
+.drawer-heading h2 { margin:0; font:650 1.3rem var(--z-font-display); }
+#settings-close { width:2.4rem; height:2.4rem; border:1px solid #333; border-radius:50%; background:#171717; color:inherit; font-size:1.4rem; cursor:pointer; }
+#settings-content .set-block { margin:1.2rem 0; padding:1rem; border:1px solid #252525; border-radius:16px; background:#101010; }
+#settings-content h3 { margin:0 0 .8rem; font:650 1rem var(--z-font-display); }
+.setting-label { display:block; margin:.7rem 0 .3rem; color:#d5d5d5; font-size:.8rem; font-weight:650; }
+#settings-content select,#settings-content input { width:100%; min-height:2.65rem; padding:.55rem .7rem; border:1px solid #343434; border-radius:10px; background:#171717; color:#f2f2f2; font:inherit; }
+.setting-help { margin:.55rem 0 .8rem; color:#999; font-size:.78rem; line-height:1.5; }
+.settings-actions { display:flex; align-items:center; gap:.7rem; margin-top:.8rem; }
+.settings-actions button { min-height:2.5rem; padding:.45rem .85rem; border:0; border-radius:999px; background:#f2f2f2; color:#111; font:650 .85rem var(--z-font-body); cursor:pointer; }
+.settings-actions button:disabled { opacity:.55; cursor:wait; }
+#network-status { color:#bdbdbd; font-size:.76rem; }
+.b-iframe-open-source { display:inline-flex; margin:.65rem .2rem; color:var(--m3c-on-surface-variant); font-size:.8rem; text-decoration:underline; text-underline-offset:3px; }
+.b-iframe-open-source:hover { color:var(--m3c-on-surface); }
+.b-brand { display:flex; flex:0 0 auto; align-items:center; gap:.55rem; padding:0; border:0; background:transparent; color:var(--m3c-on-surface); cursor:pointer; font-family:var(--z-font-display); }
+.b-brand > span { display:grid; width:2.35rem; height:2.35rem; place-items:center; border-radius:50%; background:#f4f4f4; color:#090909; font-size:1.1rem; font-weight:900; }
+.b-brand strong { font-size:.98rem; font-weight:700; letter-spacing:.02em; }
+@media (max-width:560px) { .b-brand strong { display:none; } .z-header-actions { gap:0; } }

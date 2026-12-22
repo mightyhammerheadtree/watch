@@ -76,7 +76,7 @@ export function mountPlayer(container, {
   onPrev,
   onNext,
   onStreamError,
-  server = 'bee'
+  server = 'reanime'
 }) {
   const scope = createScope();
   const persistProgress = (time, duration, complete = false) => saveWatchProgress(anime, epNum, time, duration, complete, server);
@@ -111,10 +111,9 @@ export function mountPlayer(container, {
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'origin';
 
-    // Every third-party player runs sandboxed: scripts and playback keep
-    // working, but the embed cannot open popups, top-level navigations or
-    // install anything behind the user's back.
-    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
+    // Keep scripts and playback in a sandbox while allowing common player
+    // popup flows. The iframe still cannot navigate the top-level app freely.
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation allow-popups allow-popups-to-escape-sandbox');
     const lowerUrl = stream.url.toLowerCase();
     const sendIframeSeek = (seconds) => {
       try {
@@ -133,6 +132,13 @@ export function mountPlayer(container, {
 
     iframe.src = stream.url;
     wrap.appendChild(iframe);
+    const openSource = document.createElement('a');
+    openSource.className = 'b-iframe-open-source';
+    openSource.href = stream.url;
+    openSource.target = '_blank';
+    openSource.rel = 'noopener noreferrer';
+    openSource.textContent = 'Open source player in a new tab';
+    wrap.appendChild(openSource);
     container.appendChild(wrap);
 
     let playhead = Math.max(10, Number(startAt) || 0);

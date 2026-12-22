@@ -4,7 +4,8 @@
  */
 import { createScope, initSnackbar, toast, escapeHtml } from './ui.js';
 import { getTitle, getSettings, getHistory, importHistoryText } from './state.js';
-import { searchAnime } from './engine.js';
+import { configureNetwork, getServers, searchAnime } from './engine.js';
+import Net from './net.js';
 import { href, initRouter, navigate, onRouteChange } from './router.js';
 import { initTheme, setTitle } from './theme.js';
 import { renderBrowsePage, renderAnimePage, renderWatchPage, renderNotFoundPage } from './pages.js';
@@ -40,7 +41,8 @@ function exportHistory() {
     const id = String(entry.anime_id || entry.id || '');
     const episode = Math.max(1, Number(entry.ep_num) || 1);
     const minute = Math.max(0, Math.floor((Number(entry.progress) || 0) / 60));
-    const server = String(entry.server || getSettings().default_server || 'bee');
+    const savedServer = String(entry.server || getSettings().default_server || 'reanime');
+    const server = savedServer === 'bee' ? 'reanime' : savedServer === 'kissa' ? 'mkissa' : savedServer;
     return [id, episode, minute, server].join('\t');
   }).filter((line) => line.split('\t')[0]);
   const contents = ['B-ANIME-HISTORY\t1', 'id\tepisode\tminute\tserver', ...rows].join('\n') + '\n';
@@ -71,6 +73,71 @@ uploadInput?.addEventListener('change', async () => {
     uploadInput.value = '';
   }
 });
+
+function buildSettingsDrawer() {
+  const drawer = document.getElementById('settings-drawer');
+  const backdrop = document.getElementById('settings-backdrop');
+  const content = document.getElementById('settings-content');
+  const close = () => { drawer.hidden = true; backdrop.hidden = true; };
+  const open = () => { drawer.hidden = false; backdrop.hidden = false; document.querySelector('#network-backend')?.focus(); };
+  mountButton(document.getElementById('settings-button'), 'Settings', open, 'text');
+  document.getElementById('settings-close')?.addEventListener('click', close);
+  backdrop?.addEventListener('click', close);
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !drawer.hidden) close(); });
+
+  const settings = getSettings();
+  content.innerHTML = `
+    <section class="set-block"><h3>Network</h3>
+      <label class="setting-label" for="network-backend">Connection mode</label>
+      <select id="network-backend"><option value="auto">Automatic · direct, then Pulsar/Wisp</option><option value="direct">Direct only</option><option value="pulsar">Pulsar tunnel</option><option value="wisp">Wisp relay</option></select>
+      <p class="setting-help">Automatic mode falls back to Pulsar and Wisp if direct requests fail. Anime source APIs prefer the tunnel routes in automatic mode.</p>
+      <label class="setting-label" for="pulsar-host">Pulsar server</label><input id="pulsar-host" type="text" autocomplete="off" />
+      <label class="setting-label" for="pulsar-port">Pulsar port</label><input id="pulsar-port" type="number" min="1" max="65535" />
+      <label class="setting-label" for="wisp-url">Wisp relay URL</label><input id="wisp-url" type="url" autocomplete="off" />
+      <p class="setting-help">Relay availability, provider restrictions and browser/network policy can affect whether a tunnel connects.</p>
+      <div class="settings-actions"><button type="button" id="network-test">Test tunnel</button><span id="network-status" role="status"></span></div>
+    </section>
+    <section class="set-block"><h3>Playback</h3><label class="setting-label" for="default-server">Preferred server</label><select id="default-server"></select>
+      <p class="setting-help">The player iframe runs on the provider’s site. Parent-app tunnels do not automatically proxy requests made inside an iframe.</p>
+    </section>
+    <section class="set-block"><h3>History</h3><p class="setting-help">Export and import watch progress using the buttons in the top bar.</p></section>`;
+  const set = (patch) => {
+    const next = updateSettings(patch);
+    configureNetwork(next);
+    return next;
+  };
+  const backend = content.querySelector('#network-backend');
+  const host = content.querySelector('#pulsar-host');
+  const port = content.querySelector('#pulsar-port');
+  const wisp = content.querySelector('#wisp-url');
+  const server = content.querySelector('#default-server');
+  backend.value = settings.backend || 'auto';
+  host.value = settings.pulsarHost || '216.250.119.217';
+  port.value = String(settings.pulsarPort || 4393);
+  wisp.value = settings.wispUrl || 'wss://truffled.lol/wisp/';
+  server.innerHTML = STREAM_SERVER_OPTIONS;
+  server.value = settings.default_server || 'reanime';
+  backend.addEventListener('change', () => set({ backend: backend.value }));
+  host.addEventListener('change', () => set({ pulsarHost: host.value.trim() || '216.250.119.217' }));
+  port.addEventListener('change', () => set({ pulsarPort: Number(port.value) || 4393 }));
+  wisp.addEventListener('change', () => set({ wispUrl: wisp.value.trim() || 'wss://truffled.lol/wisp/' }));
+  server.addEventListener('change', () => set({ default_server: server.value }));
+  content.querySelector('#network-test')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    const status = content.querySelector('#network-status');
+    status.textContent = 'Connecting…';
+    const mode = backend.value === 'auto' ? 'pulsar' : backend.value;
+    if (mode === 'direct') { status.textContent = 'Direct mode selected'; button.disabled = false; return; }
+    const ok = await Net.warmup(mode);
+    status.textContent = ok ? `${mode} tunnel connected` : `${mode} could not connect; check relay/network availability`;
+    button.disabled = false;
+  });
+}
+
+const STREAM_SERVER_OPTIONS = getServers()
+  .map((server) => `<option value="${escapeHtml(server.id)}">${escapeHtml(server.name)}</option>`)
+  .join('');
 
 function buildHeader() {
   if (!searchHost) return;
@@ -122,7 +189,23 @@ function buildHeader() {
   });
 }
 
+configureNetwork(getSettings());
+document.getElementById('brand-home')?.addEventListener('click', () => navigate('/browse'));
 buildHeader();
+buildSettingsDrawer();
+document.addEventListener('error', (event) => {
+  const img = event.target;
+  if (!(img instanceof HTMLImageElement) || img.dataset.netRetry) return;
+  const original = img.currentSrc || img.src;
+  try {
+    const parsed = new URL(original, location.href);
+    if (parsed.origin === location.origin || ['data:', 'blob:'].includes(parsed.protocol)) return;
+  } catch { return; }
+  img.dataset.netRetry = 'pending';
+  Net.loadImage(original).then((blobUrl) => {
+    if (img.isConnected) { img.dataset.netRetry = 'done'; img.src = blobUrl; }
+  }).catch(() => { img.dataset.netRetry = 'failed'; });
+}, true);
 document.addEventListener('click', (event) => {
   if (!event.target.closest('#top-search-wrap')) dropdown.hidden = true;
 });

@@ -5,7 +5,7 @@
  *  - Anime search, details, franchise & recommendations: Kitsu JSON:API (CORS-open, key-less)
  *  - ID Mapping & Episode Metadata: ani.zip
  *  - HD Transparent ClearLogos: TMDB + ani.zip
- *  - Streams: Bee / Kissa / GG (native HLS or MP4) then Mega / Zoro (sandboxed embeds)
+ *  - Streams: Animetsu API sources, Shiro/Roo, and MegaPlay/Zoro/TryEmbed embeds
  *  - Network Resilience: Direct fetch with per-host timeouts and cached fallbacks
  */
 
@@ -15,6 +15,18 @@ const TMDB_API_KEY = '3b0fa3c43dea59ff255ee83f04849655';
 const TMDB_DIRECT_BASE = 'https://api.themoviedb.org/3';
 const SUPABASE_URL = 'https://sdiudutweiotvhwpmyis.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_rulrCMOcT0vTPP1XsBS4sQ_dZZihNex';
+
+import Net from './net.js';
+
+export function configureNetwork(settings = {}) {
+  Net.configure({
+    backend: settings.backend || 'auto',
+    pulsarHost: settings.pulsarHost || '216.250.119.217',
+    pulsarPort: Number(settings.pulsarPort) || 4393,
+    wispUrl: settings.wispUrl || 'wss://truffled.lol/wisp/',
+    resetTunnel: true
+  });
+}
 
 export const BROWSE_GENRES = [
   'Action', 'Adventure', 'Comedy', 'Drama', 'Ecchi', 'Fantasy',
@@ -69,7 +81,7 @@ export async function resilientFetch(url, opts = {}, timeoutMs = 8500) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await rawFetch(String(url), { ...opts, signal: controller.signal });
+    return await Net.fetch(String(url), { ...opts, signal: controller.signal, timeout: timeoutMs });
   } finally {
     clearTimeout(timer);
   }
@@ -306,7 +318,7 @@ async function anizipFetch(url) {
   const p = (async () => {
     let res = null;
     try {
-      res = await rawFetch(url, { signal: AbortSignal.timeout(5000) });
+      res = await resilientFetch(url, { signal: AbortSignal.timeout(5000) });
     } catch {}
     try {
       if (!res || !res.ok) {
@@ -899,23 +911,35 @@ export async function getAnimeEpisodes(animeId) {
 }
 
 // ───────── Stream Providers & Resolution ─────────
+const ANIMETSU_API = 'https://api.animetsu.site';
+const ANIMETSU_REF = 'https://animetsu.site/';
 export const STREAM_SERVERS = [
-  { id: 'bee', name: 'Bee', tip: 'Native HLS · Soft subs · Skip markers', default: true },
-  { id: 'kissa', name: 'Kissa', tip: 'Native HLS / MP4 · Soft subs', default: false },
-  { id: 'animegg', name: 'GG', tip: 'Native MP4 · Multi quality', default: false },
-  { id: 'mega', name: 'Mega', tip: 'Embed · Soft subs · Multi quality', default: false },
-  { id: 'zoro', name: 'Zoro', tip: 'Embed · Auto-next · Downloads', default: false }
+  { id: 'reanime', name: 'Reanime', tip: 'Animetsu API · HLS', default: true },
+  { id: 'strmcx', name: 'StreamCX', tip: 'Animetsu API · SUB/DUB', default: false },
+  { id: 'anipmbeta', name: 'AniPM Beta', tip: 'Animetsu API · HLS', default: false },
+  { id: 'anipm', name: 'AniPM', tip: 'Animetsu API · SUB/DUB', default: false },
+  { id: 'aniyan', name: 'Aniyan', tip: 'Animetsu API · SUB/DUB', default: false },
+  { id: 'animegg', name: 'AnimeGG', tip: 'Animetsu API · SUB/DUB', default: false },
+  { id: 'piratexplay', name: 'PirateX', tip: 'Animetsu API · SUB/DUB', default: false },
+  { id: 'shiro', name: 'Shiro / Roo', tip: 'Shiro episode API', default: false },
+  { id: 'anikoto', name: 'AniKoto', tip: 'Animetsu API · SUB/DUB', default: false },
+  { id: 'tryembed', name: 'TryEmbed', tip: 'Third-party iframe', default: false },
+  { id: 'mkissa', name: 'MKissa', tip: 'Animetsu API · embed/stream', default: false },
+  { id: 'mega', name: 'MegaPlay', tip: 'Third-party iframe · SUB/DUB', default: false },
+  { id: 'zoro', name: 'Zoro', tip: 'Third-party iframe · SUB/DUB', default: false }
 ];
 
 export function getServers() {
   return STREAM_SERVERS.slice();
 }
 
-/** Resolve one of the API mirrors that still serves the old provider routes. */
+/** Legacy API fallback used by the MKissa resolver. */
 async function providerJson(path, timeout = 8500) {
-  for (const base of ['https://api.b-anime.site', 'https://api.animetsu.site']) {
+  for (const base of [ANIMETSU_API, 'https://api.b-anime.site']) {
     try {
-      const res = await resilientFetch(`${base}${path}`, {}, timeout);
+      const res = await resilientFetch(`${base}${path}`, {
+        headers: { Referer: ANIMETSU_REF, Origin: 'https://animetsu.site' }
+      }, timeout);
       if (!res.ok) continue;
       const data = await res.json();
       if (data && !data.error) return { data, base };
@@ -926,132 +950,113 @@ async function providerJson(path, timeout = 8500) {
 
 function proxyOn(base, url) {
   if (!url) return '';
-  let target = String(url).replace(/^http:\/\/ad-anivexa-api/i, 'https://ad-anivexa-api');
-  if (target.startsWith('/')) return `${base}${target}`;
+  const target = String(url).replace(/^http:\/\/ad-anivexa-api/i, 'https://ad-anivexa-api');
+  if (target.startsWith('/') && base !== ANIMETSU_API) return `${base}${target}`;
   if (target.includes('/proxy?url=')) return target;
-  return `${base}/proxy?url=${encodeURIComponent(target)}&ref=${encodeURIComponent('https://www.animegg.org/')}`;
+  const proxy = new URL(`${base}/proxy`);
+  proxy.searchParams.set('url', target);
+  proxy.searchParams.set('ref', ANIMETSU_REF);
+  proxy.searchParams.set('origin', 'https://animetsu.site');
+  return proxy.href;
 }
 
-export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'bee', options = {}) {
-  const track = lang === 'dub' ? 'dub' : 'sub';
-  const srv = String(serverId || 'bee').toLowerCase();
-  const m3u8 = (url) => (String(url).includes('.m3u8') ? url : `${url}${String(url).includes('?') ? '&' : '?'}ext=.m3u8`);
+function streamType(url, type = '') {
+  const kind = String(type || '').toLowerCase();
+  if (/embed|iframe|html/.test(kind)) return 'iframe';
+  if (/mpegurl|hls|m3u8/.test(kind) || /\.m3u8(?:[?#]|$)/i.test(String(url))) return 'hls';
+  return 'mp4';
+}
 
-  if (srv === 'bee') {
-    const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
-    try {
-      const res = await resilientFetch(`https://api.aniclover.cc/api/watch/${encodeURIComponent(aniId)}/${track}/${encodeURIComponent(epNum)}`, {}, 8500);
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.success && data?.streamUrl) {
-          const rawTracks = Array.isArray(data.subtitles) ? data.subtitles : (Array.isArray(data.tracks) ? data.tracks : []);
-          const subtitles = rawTracks
-            .filter((s) => (s.url || s.file) && String(s.kind || 'captions') !== 'thumbnails')
-            .map((s) => ({
-              url: s.url || s.file,
-              label: s.label || s.lang || 'English',
-              lang: s.lang || s.label || 'en',
-              default: Boolean(s.default || /english/i.test(String(s.label || s.lang || '')))
-            }));
-          const skips = (data.intro || data.outro)
-            ? { intro: data.intro || null, outro: data.outro || null }
-            : null;
-          return {
-            ok: true,
-            server: 'bee',
-            mode: 'hls',
-            url: m3u8(data.streamUrl),
-            subtitles,
-            skips,
-            referer: 'https://beta.zanora.xyz/'
-          };
-        }
-      }
-    } catch {}
-    return { ok: false, server: 'bee', error: `No ${track.toUpperCase()} stream found on Bee` };
-  }
-
-  if (srv === 'kissa') {
-    const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
-    const found = await providerJson(`/watch/mkissa/${encodeURIComponent(aniId)}/${track}/mkissa-${epNum}`);
-    if (found) {
-      const { data, base } = found;
-      const sources = Array.isArray(data.sources) ? data.sources : [];
-      const direct = sources.find((s) => s.extractedUrl)
-        || (data.proxied_stream_url ? { extractedUrl: data.proxied_stream_url } : null)
-        || (data.stream_url ? { extractedUrl: data.stream_url } : null);
-      if (direct?.extractedUrl) {
-        let streamUrl = String(direct.extractedUrl);
-        if (streamUrl.startsWith('/')) streamUrl = `${base}${streamUrl}`;
-        const isHls = direct.extractedType === 'hls' || streamUrl.includes('.m3u8');
-        return {
-          ok: true,
-          server: 'kissa',
-          mode: isHls ? 'hls' : 'mp4',
-          url: isHls ? m3u8(streamUrl) : streamUrl,
-          subtitles: [],
-          skips: (data.intro || data.outro) ? { intro: data.intro || null, outro: data.outro || null } : null,
-          referer: direct.headers?.Referer || 'https://mkissa.to/'
-        };
-      }
-      const embed = sources.find((s) => s.url)?.url;
-      if (embed) {
-        return { ok: true, server: 'kissa', mode: 'iframe', url: embed, referer: 'https://mkissa.to/' };
+function findStreamPayload(payload) {
+  const roots = [payload, payload?.data, payload?.result, payload?.stream, payload?.media].filter(Boolean);
+  for (const root of roots) {
+    if (typeof root === 'string' && /^https?:\/\//i.test(root)) return { url: root };
+    const list = Array.isArray(root) ? root : [root];
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const streams = Array.isArray(item.sources) ? item.sources : (Array.isArray(item.streams) ? item.streams : []);
+      const candidate = streams.find((s) => s && (s.url || s.file || s.src || s.embedUrl)) || item;
+      const url = candidate.url || candidate.file || candidate.src || candidate.extractedUrl || candidate.embedUrl || candidate.embed_url
+        || candidate.streamUrl || candidate.stream_url || candidate.proxied_stream_url || candidate.proxy_url
+        || candidate.iframe || item.url || item.file || item.streamUrl || item.stream_url || item.proxied_stream_url;
+      if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+        return { url, type: candidate.type || candidate.kind || candidate.extractedType || item.type || '', referer: candidate.referer || candidate.headers?.Referer || item.referer || '' };
       }
     }
-    return { ok: false, server: 'kissa', error: `No ${track.toUpperCase()} stream found on Kissa` };
   }
+  return null;
+}
 
-  if (srv === 'animegg') {
-    const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
-    const found = await providerJson(`/watch/animegg/${encodeURIComponent(aniId)}/${track}/animegg-${epNum}`);
-    if (found) {
-      const { data, base } = found;
-      const rawStream = data.proxied_stream_url
-        || data.stream_url
-        || (Array.isArray(data.streams) ? data.streams.find((s) => s.type === 'mp4' && s.url)?.url : '');
-      if (rawStream) {
-        const sources = (data.streams || [])
-          .filter((s) => s.type === 'mp4' && s.url)
-          .map((s) => ({
-            url: proxyOn(base, s.proxied_url || s.url),
-            quality: s.quality || '1080p'
-          }));
-        return {
-          ok: true,
-          server: 'animegg',
-          mode: 'mp4',
-          url: proxyOn(base, rawStream),
-          sources,
-          subtitles: [],
-          skips: null
-        };
-      }
-    }
-    return { ok: false, server: 'animegg', error: `No ${track.toUpperCase()} stream found on GG` };
-  }
-
-  if (srv === 'mega') {
-    const malId = (await getMalIdFromAnimeId(animeId)) || animeId;
-    return {
-      ok: true,
-      server: 'mega',
-      mode: 'iframe',
-      url: `https://megaplay.buzz/stream/mal/${encodeURIComponent(malId)}/${epNum}/${track}`
-    };
-  }
-
-  // zoro (embed tinted to the monochrome white accent)
-  const malId = await getMalIdFromAnimeId(animeId);
-  const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
-  const src = malId ? 'mal' : 'anilist';
-  const targetId = malId || aniId;
+async function fetchAnimetsuSource(provider, anilistId, track, epNum) {
+  const endpoint = `${ANIMETSU_API}/watch/${provider}/${encodeURIComponent(anilistId)}/${track}/${provider}-${encodeURIComponent(epNum)}`;
+  const res = await resilientFetch(endpoint, {
+    headers: { Referer: ANIMETSU_REF, Origin: 'https://animetsu.site', Accept: 'application/json' }
+  }, 11000);
+  if (!res.ok) throw new Error(`${provider} API returned HTTP ${res.status}`);
+  const data = await res.json();
+  const found = findStreamPayload(data);
+  if (!found) throw new Error(data?.message || data?.error || `No stream URL in ${provider} response`);
+  const kind = streamType(found.url, found.type);
   return {
-    ok: true,
-    server: 'zoro',
-    mode: 'iframe',
-    url: `https://zokoanime.video/stream/${src}/${encodeURIComponent(targetId)}/${epNum}/${track}?color=ffffff`
+    ok: true, server: provider, mode: kind,
+    url: kind === 'iframe' ? found.url : proxyOn(ANIMETSU_API, found.url),
+    subtitles: data?.subtitles || data?.tracks || [],
+    skips: (data?.intro || data?.outro) ? { intro: data.intro || null, outro: data.outro || null } : null,
+    referer: found.referer || ANIMETSU_REF
   };
+}
+
+async function fetchShiro(anilistId, epNum, track) {
+  const url = new URL('https://shiro.aniflix.uno/api/episode');
+  url.search = new URLSearchParams({ id: String(anilistId), ep: String(epNum), audio: track, skip: 'true' }).toString();
+  const res = await resilientFetch(url.href, {}, 10000);
+  if (!res.ok) throw new Error(`Shiro API returned HTTP ${res.status}`);
+  const data = await res.json();
+  const found = findStreamPayload(data);
+  if (!found) throw new Error(data?.message || 'No stream URL in Shiro response');
+  const kind = streamType(found.url, found.type);
+  return { ok: true, server: 'shiro', mode: kind, url: kind === 'iframe' ? found.url : proxyOn(ANIMETSU_API, found.url), subtitles: data?.subtitles || [], skips: data?.intro || data?.outro ? { intro: data.intro || null, outro: data.outro || null } : null };
+}
+
+export async function resolveStream(animeId, epNum, lang = 'sub', serverId = 'reanime', options = {}) {
+  const track = lang === 'dub' ? 'dub' : 'sub';
+  const srv = String(serverId || 'reanime').toLowerCase();
+  const aniId = (await getAnilistIdFromMalId(animeId)) || animeId;
+  const malId = String(animeId || '');
+
+  if (['reanime', 'strmcx', 'anipmbeta', 'anipm', 'aniyan', 'animegg', 'piratexplay', 'anikoto', 'mkissa'].includes(srv)) {
+    const provider = srv === 'mkissa' ? 'mkissa' : srv;
+    try {
+      return await fetchAnimetsuSource(provider, aniId, track, epNum);
+    } catch (error) {
+      // The stream routes are documented for Reanime and AniPM Beta. Use them
+      // as a proxy-backed HLS fallback when their watch endpoint is unavailable.
+      if (srv === 'reanime' || srv === 'anipmbeta') {
+        const streamProvider = srv;
+        const streamUrl = `${ANIMETSU_API}/stream/${streamProvider}/${encodeURIComponent(aniId)}/${track}/${encodeURIComponent(epNum)}?pref_audio=${track}&ext=.m3u8`;
+        return { ok: true, server: srv, mode: 'hls', url: proxyOn(ANIMETSU_API, streamUrl), subtitles: [], skips: null, referer: ANIMETSU_REF, fallbackNotice: error.message };
+      }
+      return { ok: false, server: srv, error: error.message || `No ${track.toUpperCase()} stream found on ${srv}` };
+    }
+  }
+
+  if (srv === 'shiro') {
+    try { return await fetchShiro(aniId, epNum, track); }
+    catch (error) { return { ok: false, server: srv, error: error.message || 'No stream found on Shiro' }; }
+  }
+
+  if (srv === 'tryembed') {
+    return { ok: true, server: srv, mode: 'iframe', url: `https://tryembed.us.cc/embed/anime/${encodeURIComponent(aniId)}/${encodeURIComponent(epNum)}` };
+  }
+  if (srv === 'mega') {
+    return { ok: true, server: srv, mode: 'iframe', url: `https://megaplay.buzz/stream/mal/${encodeURIComponent(malId)}/${epNum}/${track}` };
+  }
+  if (srv === 'zoro') {
+    const src = malId ? 'mal' : 'anilist';
+    const targetId = malId || aniId;
+    return { ok: true, server: srv, mode: 'iframe', url: `https://zokoanime.video/stream/${src}/${encodeURIComponent(targetId)}/${epNum}/${track}?color=35d5bf` };
+  }
+  return { ok: false, server: srv, error: `Unknown server: ${srv}` };
 }
 
 export async function getDownloadLinks(animeId, epNum, lang = 'sub') {
@@ -1087,7 +1092,7 @@ export async function getEpisodeViews(animeId, epNum, readOnly = false) {
   try {
     const watchUrlSite = `b-anime.site/watch?id=${animeId}&ep=${epNum}`;
     const q = readOnly ? 'output=json&nocount=1' : 'output=json';
-    const res = await rawFetch(`https://hitscounter.dev/api/hit?${q}&url=${encodeURIComponent(watchUrlSite)}`, {
+    const res = await resilientFetch(`https://hitscounter.dev/api/hit?${q}&url=${encodeURIComponent(watchUrlSite)}`, {
       signal: AbortSignal.timeout(3500)
     });
     if (res.ok) {
@@ -1129,7 +1134,7 @@ function setLocalReaction(targetId, rxType) {
 export async function getReaction(targetId) {
   const localRx = getLocalReactions()[String(targetId)] || 'none';
   try {
-    const res = await rawFetch(`${SUPABASE_URL}/rest/v1/reactions?target_id=eq.${encodeURIComponent(targetId)}&reaction_type=eq.like&select=id`, {
+    const res = await resilientFetch(`${SUPABASE_URL}/rest/v1/reactions?target_id=eq.${encodeURIComponent(targetId)}&reaction_type=eq.like&select=id`, {
       method: 'HEAD',
       headers: { ...sbHeaders, 'Prefer': 'count=exact' },
       signal: AbortSignal.timeout(4000)
@@ -1150,12 +1155,12 @@ export async function toggleReaction(targetId, targetType = 'episode', userId = 
   try {
     const rxId = `rx_${userId}_${targetId}`;
     if (next === 'none') {
-      await rawFetch(`${SUPABASE_URL}/rest/v1/reactions?user_id=eq.${encodeURIComponent(userId)}&target_id=eq.${encodeURIComponent(targetId)}`, {
+      await resilientFetch(`${SUPABASE_URL}/rest/v1/reactions?user_id=eq.${encodeURIComponent(userId)}&target_id=eq.${encodeURIComponent(targetId)}`, {
         method: 'DELETE',
         headers: sbHeaders
       });
     } else {
-      await rawFetch(`${SUPABASE_URL}/rest/v1/reactions`, {
+      await resilientFetch(`${SUPABASE_URL}/rest/v1/reactions`, {
         method: 'POST',
         headers: { ...sbHeaders, 'Prefer': 'resolution=merge-duplicates' },
         body: JSON.stringify({
@@ -1196,7 +1201,7 @@ function mapThreadRow(r, replyCounts = {}) {
 
 export async function getEpisodeThreads(animeId, epNum) {
   try {
-    const res = await rawFetch(
+    const res = await resilientFetch(
       `${SUPABASE_URL}/rest/v1/threads?watch_id=eq.${encodeURIComponent(animeId)}&ep_num=eq.${Number(epNum) || 1}&select=*,user:users(*)&order=likes.desc,created_at.desc&limit=100`,
       { headers: sbHeaders, signal: AbortSignal.timeout(5500) }
     );
@@ -1244,7 +1249,7 @@ export async function postThread({ animeId, epNum, text, gif = '', spoiler = fal
         avatar: ''
       };
 
-  rawFetch(`${SUPABASE_URL}/rest/v1/users`, {
+  resilientFetch(`${SUPABASE_URL}/rest/v1/users`, {
     method: 'POST',
     headers: { ...sbHeaders, 'Prefer': 'resolution=merge-duplicates' },
     body: JSON.stringify({
@@ -1269,7 +1274,7 @@ export async function postThread({ animeId, epNum, text, gif = '', spoiler = fal
     dislikes: 0
   };
 
-  await rawFetch(`${SUPABASE_URL}/rest/v1/threads`, {
+  await resilientFetch(`${SUPABASE_URL}/rest/v1/threads`, {
     method: 'POST',
     headers: { ...sbHeaders, 'Prefer': 'return=minimal' },
     body: JSON.stringify(row)
@@ -1299,7 +1304,7 @@ export async function postThread({ animeId, epNum, text, gif = '', spoiler = fal
 
 export async function deleteThread(threadId) {
   if (!threadId) return;
-  await rawFetch(`${SUPABASE_URL}/rest/v1/threads?id=eq.${encodeURIComponent(threadId)}`, {
+  await resilientFetch(`${SUPABASE_URL}/rest/v1/threads?id=eq.${encodeURIComponent(threadId)}`, {
     method: 'DELETE',
     headers: sbHeaders
   }).catch(() => {});
@@ -1309,7 +1314,7 @@ export async function searchGifs(query = '') {
   const q = String(query || '').trim();
   if (q) {
     try {
-      const res = await rawFetch(`https://api.giphy.com/v1/gifs/search?api_key=sXpGFDGZs0Dv1mmNFvYaGUvYwKX0PWIh&q=${encodeURIComponent(q)}&limit=18&rating=g`);
+      const res = await resilientFetch(`https://api.giphy.com/v1/gifs/search?api_key=sXpGFDGZs0Dv1mmNFvYaGUvYwKX0PWIh&q=${encodeURIComponent(q)}&limit=18&rating=g`);
       if (res.ok) {
         const json = await res.json();
         const urls = (json.data || [])
@@ -1319,7 +1324,7 @@ export async function searchGifs(query = '') {
       }
     } catch {}
     try {
-      const nRes = await rawFetch(`https://nekos.best/api/v2/search?query=${encodeURIComponent(q)}&type=2`);
+      const nRes = await resilientFetch(`https://nekos.best/api/v2/search?query=${encodeURIComponent(q)}&type=2`);
       if (nRes.ok) {
         const nJson = await nRes.json();
         const urls = (nJson.results || []).map((r) => r.url).filter(Boolean);

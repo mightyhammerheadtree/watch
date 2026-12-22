@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://api.ani.zip" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/manrope-latin.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/nunito-sans-latin.woff2" crossorigin />
-    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129e" />
+    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129f" />
     <link rel="modulepreload" href="./assets/m3svelte.js" />
     <link rel="modulepreload" href="./assets/app/main.js" />
   </head>
@@ -27,6 +27,7 @@
     <div id="b-anime-boot" aria-hidden="true"><div class="b-boot-inner"><span>b-anime</span></div></div>
     <header class="z-header" id="z-header">
       <div class="z-header-inner">
+        <button type="button" id="brand-home" class="b-brand" aria-label="b-anime home"><span aria-hidden="true">B</span><strong>b-anime</strong></button>
         <div class="z-search" id="top-search-wrap">
           <div class="z-search-field" id="top-search-field"></div>
           <div id="top-search-dropdown" class="z-qsearch" hidden></div>
@@ -34,11 +35,17 @@
         <div class="z-header-actions" aria-label="History tools">
           <span id="history-upload-button"></span>
           <span id="history-download-button"></span>
+          <span id="settings-button"></span>
           <input id="history-upload" type="file" accept=".txt,text/plain" hidden aria-label="Upload watch history" />
         </div>
       </div>
     </header>
+    <div id="settings-backdrop" hidden></div>
+    <aside id="settings-drawer" aria-label="Settings" aria-modal="true" role="dialog" hidden>
+      <div class="drawer-heading"><h2>Settings</h2><button type="button" id="settings-close" aria-label="Close settings">×</button></div>
+      <div id="settings-content"></div>
+    </aside>
     <main class="z-main" id="b-anime-view" aria-live="polite"></main>
-    <script type="module" src="./assets/app/main.js?v=20261129e"></script>
+    <script type="module" src="./assets/app/main.js?v=20261129f"></script>
   </body>
 </html>

@@ -39,6 +39,21 @@ function normalizeHeaders(headers, url) {
   return h;
 }
 
+function requestSignal(opts) {
+  const signals = [];
+  if (opts.signal) signals.push(opts.signal);
+  if (opts.timeout && typeof AbortSignal.timeout === 'function') signals.push(AbortSignal.timeout(opts.timeout));
+  if (!signals.length) return undefined;
+  if (signals.length === 1) return signals[0];
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any(signals);
+  const controller = new AbortController();
+  for (const signal of signals) {
+    if (signal.aborted) { controller.abort(signal.reason); break; }
+    signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+  }
+  return controller.signal;
+}
+
 function hostOf(url) {
   try { return new URL(url).hostname; } catch (_) { return url; }
 }
@@ -46,8 +61,11 @@ function hostOf(url) {
 const TUNNEL_ONLY_HOSTS = [
   'fanfox.net', 'mangafox.me',
   'mangatown.com', 'mangataro.org', 'mangataro.yachts',
+  // Animetsu rejects browser requests from unapproved origins; send these
+  // requests through libcurl so the caller can supply its allowed origin.
+  'api.animetsu.site',
 ];
-const TUNNEL_FIRST_HOSTS = ['api.aniclover.cc', 'api.animetsu.site', 'api.b-anime.site'];
+const TUNNEL_FIRST_HOSTS = ['api.aniclover.cc', 'api.b-anime.site'];
 function isTunnelOnly(url) {
   const host = hostOf(url);
   return TUNNEL_ONLY_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
@@ -93,7 +111,7 @@ async function directFetch(url, opts) {
   if (location.protocol === 'https:' && /^http:\/\//i.test(url)) throw new Error('insecure URL requires tunnel transport');
   const res = await fetch(url, {
     method: opts.method || 'GET', headers: normalizeHeaders(opts.headers, url), body: opts.body,
-    signal: opts.timeout ? AbortSignal.timeout(opts.timeout) : undefined, redirect: 'follow',
+    signal: requestSignal(opts), redirect: 'follow',
   });
   return res;
 }
@@ -164,7 +182,7 @@ async function tunnelFetchUnlocked(url, opts) {
     headers,
     body: opts.body,
     redirect: 'follow',
-    signal: opts.timeout ? AbortSignal.timeout(opts.timeout) : undefined,
+    signal: requestSignal(opts),
   });
   return res;
 }
@@ -315,9 +333,51 @@ export async function loadImage(url, referer) {
 // Fetch-compatible adapter for the anime engine. Tunnel responses are fully
 // consumed before releasing libcurl's shared session, then rehydrated as a
 // browser Response so existing JSON/error handling stays unchanged.
+async function readResponseBody(res, maxBytes = 0) {
+  const declaredLength = Number(res.headers?.get?.('content-length')) || 0;
+  if (maxBytes > 0 && declaredLength > maxBytes) {
+    try { await res.body?.cancel(); } catch {}
+    const error = new Error(`Response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB limit`);
+    error.final = true;
+    throw error;
+  }
+  if (!res.body?.getReader) {
+    const body = await res.arrayBuffer();
+    if (maxBytes > 0 && body.byteLength > maxBytes) {
+      const error = new Error(`Response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB limit`);
+      error.final = true;
+      throw error;
+    }
+    return body;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (maxBytes > 0 && total > maxBytes) {
+        await reader.cancel();
+        const error = new Error(`Response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB limit`);
+        error.final = true;
+        throw error;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const joined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.byteLength; }
+  return joined.buffer;
+}
+
 export async function fetchResponse(url, opts = {}) {
   return tryChain(url, Object.assign({ timeout: 25000 }, opts), async (res, backend) => {
-    const body = await res.arrayBuffer();
+    const body = await readResponseBody(res, opts.maxBytes || 0);
     const bodyText = new TextDecoder().decode(body.slice(0, 1200));
     if ([403, 407, 408, 429].includes(res.status) || res.status >= 500 || isChallenge(bodyText)) {
       throw new Error(`retryable HTTP ${res.status} via ${backend}`);

@@ -21,6 +21,33 @@ function loadHlsLibrary() {
   return hlsLoadPromise;
 }
 
+function subtitleUrl(track) {
+  return typeof track === 'string' ? track : (track?.url || track?.file || track?.src || '');
+}
+
+function isImageSubtitle(track) {
+  const kind = String(track?.kind || track?.type || '').toLowerCase();
+  if (/thumbnail|sprite|image/.test(kind)) return true;
+  let candidate = subtitleUrl(track);
+  for (let depth = 0; candidate && depth < 3; depth += 1) {
+    try {
+      const parsed = new URL(candidate, location.href);
+      if (/\.(?:jpe?g|png|gif|webp|avif)$/i.test(parsed.pathname)) return true;
+      const nested = parsed.searchParams.get('url') || parsed.searchParams.get('src') || parsed.searchParams.get('file');
+      if (!nested || nested === candidate) return false;
+      candidate = nested;
+    } catch { return false; }
+  }
+  return false;
+}
+
+function asWebVtt(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '').replace(/\r/g, '');
+  if (/^WEBVTT(?:\s|$)/i.test(clean)) return clean;
+  if (!/\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(clean)) return '';
+  return `WEBVTT\n\n${clean.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')}`;
+}
+
 function parseTimestamp(str) {
   if (!str || typeof str !== 'string') return null;
   const parts = str.trim().split(':').map(Number);
@@ -212,7 +239,6 @@ export function mountPlayer(container, {
     const iframe = document.createElement('iframe');
     iframe.className = 'b-player-iframe';
     iframe.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
-    iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'origin';
 
     // Do not sandbox third-party video players: many require storage, popups,
@@ -247,11 +273,11 @@ export function mountPlayer(container, {
 
     let playhead = Math.max(10, Number(startAt) || 0);
     let duration = (Number(anime?.duration) || 24) * 60;
-
     // Save initial entry in watch history
     persistProgress(playhead, duration, false);
 
     const onMessage = (e) => {
+      if (e.source !== iframe.contentWindow) return;
       let d = e.data;
       if (!d) return;
       if (typeof d === 'string') {
@@ -331,14 +357,19 @@ export function mountPlayer(container, {
   // ───────── MODE B: Native Material 3 Expressive HTML5 + HLS.js Video Player ─────────
   const settings = getSettings();
   const skips = stream.skips || null;
-  const subtitles = Array.isArray(stream.subtitles) ? stream.subtitles : [];
+  const subtitles = (Array.isArray(stream.subtitles) ? stream.subtitles : [])
+    .map((track, index) => {
+      const url = subtitleUrl(track);
+      return { ...(typeof track === 'object' && track ? track : {}), url, label: track?.label || track?.lang || `Track ${index + 1}` };
+    })
+    .filter((track) => track.url && !isImageSubtitle(track));
 
   const root = document.createElement('div');
   root.className = 'b-native-player is-ui-visible';
   root.tabIndex = 0;
 
   root.innerHTML = `
-    <video class="b-video-el" playsinline crossorigin="anonymous" preload="metadata" ${poster ? `poster="${escapeHtml(poster)}"` : ''}></video>
+    <video class="b-video-el" playsinline preload="metadata" ${poster ? `poster="${escapeHtml(poster)}"` : ''}></video>
     <div class="b-video-spinner" id="b-vid-spinner"><span class="b-css-loader" style="--loader-size:40px" role="status" aria-label="Loading video"></span></div>
 
     <div class="b-skip-float" id="b-skip-float" hidden></div>
@@ -397,15 +428,43 @@ export function mountPlayer(container, {
   const video = root.querySelector('video');
   const spinnerSlot = root.querySelector('#b-vid-spinner');
 
-  // Add subtitle <track> elements
+  // Fetch captions through the app network layer and attach them as same-origin
+  // blob URLs. Some source APIs return storyboard JPEGs in `tracks`; those are
+  // filtered above and must never be registered as text tracks.
+  const subtitleBlobUrls = [];
+  const subtitleRequests = [];
   subtitles.forEach((s, i) => {
     const tr = document.createElement('track');
     tr.kind = 'subtitles';
     tr.label = s.label || `Track ${i + 1}`;
     tr.srclang = s.lang || 'en';
-    tr.src = s.url;
     if (s.default) tr.default = true;
     video.appendChild(tr);
+    let src;
+    try { src = new URL(s.url, s.referer || stream.referer || stream.url).href; }
+    catch { tr.track.mode = 'disabled'; return; }
+    const controller = new AbortController();
+    subtitleRequests.push(controller);
+    Net.fetch(src, {
+      signal: controller.signal,
+      timeout: 20000,
+      headers: {
+        Referer: s.referer || stream.referer || 'https://animetsu.site/',
+        Origin: 'https://animetsu.site'
+      }
+    }).then(async (response) => {
+      if (!response.ok) throw new Error(`Caption request failed: HTTP ${response.status}`);
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.startsWith('image/')) throw new Error('Image tracks are not captions');
+      const vtt = asWebVtt(await response.text());
+      if (!vtt || scope.destroyed) throw new Error('Unsupported caption format');
+      const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+      subtitleBlobUrls.push(blobUrl);
+      tr.src = blobUrl;
+      if (s.default) tr.track.mode = 'showing';
+    }).catch(() => {
+      tr.track.mode = 'disabled';
+    });
   });
 
   const playBtn = root.querySelector('#b-ctl-play');
@@ -777,6 +836,8 @@ export function mountPlayer(container, {
       video.load();
     } catch {}
     if (activeMediaBlobUrl) URL.revokeObjectURL(activeMediaBlobUrl);
+    subtitleRequests.forEach((request) => request.abort());
+    subtitleBlobUrls.forEach((url) => URL.revokeObjectURL(url));
     if (activeSeekFn) activeSeekFn = null;
   });
 

@@ -7,16 +7,27 @@ const KEYS = {
   history: 'b-anime_watch_history',
 };
 
+const SERVER_IDS = ['reanime', 'strmcx', 'anipmbeta', 'anipm', 'aniyan', 'animegg', 'piratexplay', 'shiro', 'anikoto', 'tryembed', 'mkissa', 'mega', 'zoro'];
+const LEGACY_SERVERS = { bee: 'reanime', kissa: 'mkissa' };
+function normalizeServerId(id) {
+  const value = String(id || '').trim().toLowerCase();
+  return LEGACY_SERVERS[value] || value;
+}
+
 const DEFAULT_SETTINGS = {
   source_type: 'sub',    // 'sub' | 'dub'
-  default_server: 'bee', // see STREAM_SERVERS
+  default_server: 'reanime', // see STREAM_SERVERS
   autoplay: true,
   autoplay_next: true,
   autoskip_intro: false,
   autoskip_outro: false,
   ambient_mode: false,
   pause_history: false,
-  hide_spoilers: true
+  hide_spoilers: true,
+  backend: 'auto',
+  pulsarHost: '216.250.119.217',
+  pulsarPort: 4393,
+  wispUrl: 'wss://truffled.lol/wisp/'
 };
 
 function readJson(key, fallback) {
@@ -66,9 +77,12 @@ let currentSettings = (() => {
   delete merged.mode;
   delete merged.layout;
   delete merged.title_lang;
-  if (!['bee', 'kissa', 'animegg', 'mega', 'zoro'].includes(merged.default_server)) {
-    merged.default_server = 'bee';
-  }
+  merged.default_server = normalizeServerId(merged.default_server);
+  if (!SERVER_IDS.includes(merged.default_server)) merged.default_server = DEFAULT_SETTINGS.default_server;
+  if (!['auto', 'direct', 'pulsar', 'wisp'].includes(merged.backend)) merged.backend = 'auto';
+  merged.pulsarHost = String(merged.pulsarHost || DEFAULT_SETTINGS.pulsarHost);
+  merged.pulsarPort = Number(merged.pulsarPort) || DEFAULT_SETTINGS.pulsarPort;
+  merged.wispUrl = String(merged.wispUrl || DEFAULT_SETTINGS.wispUrl);
   // Calm-by-default migration: earlier builds switched the blurred ambient
   // glow on for everyone. Turn it off once; people can re-enable it.
   try {
@@ -171,8 +185,8 @@ export function importHistoryText(text) {
     const id = String(idRaw || '').trim();
     const episode = Math.floor(Number(episodeRaw));
     const minute = Math.floor(Number(minuteRaw));
-    const server = String(serverRaw || 'bee').trim();
-    if (!/^\d+$/.test(id) || episode < 1 || minute < 0 || !['bee', 'kissa', 'animegg', 'mega', 'zoro'].includes(server)) continue;
+    const server = normalizeServerId(serverRaw || DEFAULT_SETTINGS.default_server);
+    if (!/^\d+$/.test(id) || episode < 1 || minute < 0 || !SERVER_IDS.includes(server)) continue;
     const at = merged.findIndex((entry) => String(entry.anime_id || entry.id) === id);
     const old = at >= 0 ? merged.splice(at, 1)[0] : {};
     const progress = minute * 60;
@@ -202,18 +216,18 @@ export function getEpisodeProgress(animeId, epNum) {
       progress: Number(epData.progress) || 0,
       duration: Number(epData.duration) || 1440,
       watched: Boolean(epData.watched),
-      server: epData.server || entry.server || 'bee'
+      server: normalizeServerId(epData.server || entry.server || DEFAULT_SETTINGS.default_server)
     };
   }
   if (Number(entry.ep_num) === Number(epNum)) {
     const prog = Number(entry.progress) || 0;
     const dur = Number(entry.duration) || 1440;
-    return { progress: prog, duration: dur, watched: dur > 0 && (prog / dur) >= 0.85, server: entry.server || 'bee' };
+    return { progress: prog, duration: dur, watched: dur > 0 && (prog / dur) >= 0.85, server: normalizeServerId(entry.server || DEFAULT_SETTINGS.default_server) };
   }
-  return { progress: 0, duration: 1440, watched: false, server: entry.server || 'bee' };
+  return { progress: 0, duration: 1440, watched: false, server: normalizeServerId(entry.server || DEFAULT_SETTINGS.default_server) };
 }
 
-export function saveWatchProgress(animeOrId, epNum, timeSec, durationSec = 1440, isComplete = false, server = 'bee') {
+export function saveWatchProgress(animeOrId, epNum, timeSec, durationSec = 1440, isComplete = false, server = DEFAULT_SETTINGS.default_server) {
   if (currentSettings.pause_history) return;
   const animeObj = typeof animeOrId === 'object' && animeOrId !== null ? animeOrId : null;
   const animeId = String(animeObj ? (animeObj.id || animeObj.anime_id || animeObj.mal_id) : animeOrId || '').trim();
@@ -242,7 +256,8 @@ export function saveWatchProgress(animeOrId, epNum, timeSec, durationSec = 1440,
 
   const eps = { ...(existing?.eps || {}) };
   const prevEp = eps[String(safeEp)];
-  const safeServer = ['bee', 'kissa', 'animegg', 'mega', 'zoro'].includes(String(server)) ? String(server) : (existing?.server || 'bee');
+  const normalizedServer = normalizeServerId(server);
+  const safeServer = SERVER_IDS.includes(normalizedServer) ? normalizedServer : normalizeServerId(existing?.server || DEFAULT_SETTINGS.default_server);
   // Player callbacks can fire every few seconds; persist only on minute, episode,
   // or server changes. This keeps localStorage writes predictable.
   if (existing && Number(existing.ep_num) === safeEp && Number(existing.minute ?? Math.floor((Number(existing.progress) || 0) / 60)) === minute && existing.server === safeServer && !isComplete) return;

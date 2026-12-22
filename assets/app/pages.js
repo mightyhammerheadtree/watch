@@ -459,8 +459,8 @@ export async function renderWatchPage(container, scope, route) {
 
   let activeAudio = route.query.get('audio') || settings.source_type || 'sub';
   const savedEpisode = getEpisodeProgress(animeId, epNum);
-  let activeServer = route.query.get('server') || savedEpisode.server || settings.default_server || 'bee';
-  if (!getServers().some((srv) => srv.id === activeServer)) activeServer = 'bee';
+  let activeServer = route.query.get('server') || savedEpisode.server || settings.default_server || 'reanime';
+  if (!getServers().some((srv) => srv.id === activeServer)) activeServer = 'reanime';
   let theaterMode = false;
 
   container.innerHTML = `
@@ -564,9 +564,9 @@ export async function renderWatchPage(container, scope, route) {
     spinScope.destroy();
     if (scope.destroyed || seq !== streamSeq) return;
 
-    // If initial server failed (e.g. Bee has no stream for this ep), auto-try Cloud -> Mega -> Zoro!
+    // A small set of alternate servers is tried when the selected source cannot resolve.
     if ((!res || !res.ok) && tryAutoFallback) {
-      const fallbackOrder = ['animegg', 'mega', 'zoro', 'kissa'].filter((s) => s !== activeServer);
+      const fallbackOrder = ['animegg', 'strmcx', 'anipmbeta', 'piratexplay', 'mega', 'zoro'].filter((s) => s !== activeServer);
       for (const candidate of fallbackOrder) {
         const fb = await resolveStream(animeId, epNum, activeAudio, candidate, {
           startAt: savedProg.progress,

@@ -39,7 +39,7 @@ python3 -m http.server 3000
 
 There is no build step. Anime catalogue and metadata requests use the browser directly where possible, then fall back to Pulsar and Wisp through the bundled libcurl transport. Failed poster/image requests also retry through the configured network backends. Relay availability and upstream provider behavior can still prevent a request from succeeding.
 
-A third-party player iframe makes its own browser requests; routing the app's parent-page requests through Pulsar/Wisp does **not** tunnel the iframe's internal media, script, cookie, or WebSocket traffic. The embed is sandboxed with additional popup permissions and offers an external-player link as a fallback, but this is not a full iframe proxy.
+Hls.js playlist, segment, and key requests now use the app's direct/Pulsar/Wisp fetch layer where MSE is supported. Native HLS on browsers without MSE and third-party player iframes still make their own browser requests; parent-page tunnels do not automatically proxy those requests. Third-party player iframes are intentionally unsandboxed to avoid breaking provider playback; use the external-player link if the source refuses to frame. This trades isolation for compatibility, so only use trusted provider URLs.
 
 ## Code map
 

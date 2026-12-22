@@ -3,6 +3,7 @@
  */
 import { createScope, escapeHtml, formatDuration, toast } from './ui.js';
 import { getSettings, saveWatchProgress } from './state.js';
+import Net from './net.js';
 
 let hlsLoadPromise = null;
 
@@ -51,6 +52,109 @@ export function renderCommentBodyHtml(rawText) {
   });
 }
 
+// HLS requests need the same direct → Pulsar → Wisp fallback as catalogue
+// requests; a native <video src> bypasses the app's fetch/tunnel layer.
+function apiProxyUrl(target) {
+  try {
+    const existing = new URL(target);
+    if (existing.hostname === 'api.animetsu.site' && existing.pathname === '/proxy') return existing.href;
+  } catch {}
+  const url = new URL('https://api.animetsu.site/proxy');
+  url.searchParams.set('url', target);
+  url.searchParams.set('ref', 'https://animetsu.site/');
+  url.searchParams.set('origin', 'https://animetsu.site');
+  return url.href;
+}
+
+function unwrapApiProxy(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === 'api.animetsu.site' && parsed.pathname === '/proxy') {
+      return parsed.searchParams.get('url') || url;
+    }
+  } catch {}
+  return url;
+}
+
+function rewriteProxiedManifest(text, requestUrl) {
+  let base = unwrapApiProxy(requestUrl);
+  let proxied = false;
+  try { proxied = new URL(requestUrl).hostname === 'api.animetsu.site' && new URL(requestUrl).pathname === '/proxy'; } catch {}
+  if (!proxied) return text;
+  const wrapUri = (raw) => {
+    const value = String(raw || '').trim();
+    if (!value || value.startsWith('#') || /^(?:data|blob|skd):/i.test(value)) return raw;
+    try {
+      const absolute = new URL(value, base);
+      if (!['http:', 'https:'].includes(absolute.protocol)) return raw;
+      return apiProxyUrl(absolute.href);
+    } catch { return raw; }
+  };
+  return String(text)
+    .replace(/URI="([^"]+)"/g, (_, uri) => `URI="${wrapUri(uri)}"`)
+    .split(/\r?\n/)
+    .map((line) => {
+      const value = line.trim();
+      return value && !value.startsWith('#') ? wrapUri(value) : line;
+    })
+    .join('\n');
+}
+
+class TunnelHlsLoader {
+  constructor(config) {
+    this.config = config;
+    this.stats = { aborted: false, loaded: 0, total: 0, retry: 0, trequest: 0, tfirst: 0, tload: 0 };
+    this.controller = null;
+    this.responseHeaders = null;
+  }
+  load(context, config, callbacks) {
+    this.context = context;
+    this.callbacks = callbacks;
+    this.controller = new AbortController();
+    this.stats = { aborted: false, loaded: 0, total: 0, retry: 0, trequest: performance.now(), tfirst: 0, tload: 0 };
+    Net.fetch(context.url, {
+      signal: this.controller.signal,
+      timeout: config.timeout || 25000,
+      headers: { Referer: 'https://animetsu.site/', Origin: 'https://animetsu.site' }
+    }).then(async (response) => {
+      if (!response.ok) {
+        const hint = (await response.text()).slice(0, 240);
+        throw Object.assign(new Error(`HTTP ${response.status}${hint ? `: ${hint}` : ''}`), { response });
+      }
+      this.responseHeaders = response.headers;
+      const type = response.headers.get('content-type') || '';
+      const isText = context.responseType === 'text' || /mpegurl|text\/plain/i.test(type);
+      let data = isText ? await response.text() : await response.arrayBuffer();
+      if (isText && /mpegurl/i.test(type) || (isText && String(data).includes('#EXTM3U'))) {
+        data = rewriteProxiedManifest(data, context.url);
+      }
+      if (this.stats.aborted) return;
+      this.stats.tfirst = this.stats.tfirst || performance.now();
+      this.stats.tload = performance.now();
+      this.stats.loaded = typeof data === 'string' ? new TextEncoder().encode(data).byteLength : data.byteLength;
+      this.stats.total = this.stats.loaded;
+      callbacks.onSuccess({ url: response.url || context.url, data, code: response.status, text: response.statusText }, this.stats, context, response);
+    }).catch((error) => {
+      if (this.stats.aborted) return;
+      const response = error.response;
+      const detail = { code: response?.status || 0, text: error.message || 'Network request failed' };
+      if (error.name === 'TimeoutError') callbacks.onTimeout?.(detail, context, null, this.stats);
+      else callbacks.onError(detail, context, response || null, this.stats);
+    });
+  }
+  abort() {
+    this.stats.aborted = true;
+    this.controller?.abort();
+  }
+  destroy() { this.abort(); this.responseHeaders = null; }
+  getResponseHeader(name) { return this.responseHeaders?.get(name) || null; }
+  getAllResponseHeaders() {
+    const rows = [];
+    this.responseHeaders?.forEach((value, key) => rows.push(`${key}: ${value}`));
+    return rows.join('\r\n');
+  }
+}
+
 // Global click delegation for .b-ts-chip timestamps in comments
 document.addEventListener('click', (e) => {
   const btn = e.target?.closest?.('[data-seek]');
@@ -63,7 +167,7 @@ document.addEventListener('click', (e) => {
 });
 
 /**
- * Mounts either a native M3 HLS/MP4 player or a managed embed iframe into `container`.
+ * Mounts an Hls.js tunneled HLS player, native MP4 fallback, or provider iframe.
  * Returns a `{ destroy() }` handle.
  */
 export function mountPlayer(container, {
@@ -100,7 +204,7 @@ export function mountPlayer(container, {
     return { destroy: () => scope.destroy() };
   }
 
-  // ───────── MODE A: Embed Iframe Player (Cloud / ADP / Mega / Zoro) ─────────
+  // ───────── MODE A: Third-party embed player ─────────
   if (stream.mode === 'iframe') {
     const wrap = document.createElement('div');
     wrap.className = 'b-iframe-wrap';
@@ -111,9 +215,9 @@ export function mountPlayer(container, {
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'origin';
 
-    // Keep scripts and playback in a sandbox while allowing common player
-    // popup flows. The iframe still cannot navigate the top-level app freely.
-    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation allow-popups allow-popups-to-escape-sandbox');
+    // Do not sandbox third-party video players: many require storage, popups,
+    // navigation, or origin access to initialize. This grants the source page
+    // normal iframe capabilities; the source URL remains third-party content.
     const lowerUrl = stream.url.toLowerCase();
     const sendIframeSeek = (seconds) => {
       try {
@@ -325,6 +429,7 @@ export function mountPlayer(container, {
   const fsBtn = root.querySelector('#b-ctl-fs');
 
   let hls = null;
+  let activeMediaBlobUrl = '';
   let hideHudTimer = null;
   let activeSkipTarget = null;
   let lastSavedSec = -10;
@@ -567,55 +672,74 @@ export function mountPlayer(container, {
   (async () => {
     try {
       if (stream.mode === 'hls') {
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = stream.url;
-        } else {
-          const Hls = await loadHlsLibrary();
-          if (scope.destroyed) return;
-          if (Hls.isSupported()) {
-            hls = new Hls({
-              enableWorker: true,
-              // Faster first frame: start on a size-appropriate rendition and
-              // keep a small forward buffer instead of pre-fetching 30s.
-              capLevelToPlayerSize: true,
-              startLevel: -1,
-              maxBufferLength: 18,
-              maxMaxBufferLength: 40,
-              backBufferLength: 20,
-              maxBufferSize: 40 * 1000 * 1000,
-              abrEwmaDefaultEstimate: 800000
-            });
-            hls.loadSource(stream.url);
-            hls.attachMedia(video);
-            hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
-              if (data.levels && data.levels.length > 1) {
-                qualSelect.hidden = false;
-                qualSelect.innerHTML = `<option value="-1">Auto</option>` +
-                  data.levels.map((lvl, idx) => `<option value="${idx}">${lvl.height ? `${lvl.height}p` : `Level ${idx + 1}`}</option>`).join('');
-                qualSelect.onchange = () => {
-                  hls.currentLevel = Number(qualSelect.value);
-                };
-              }
-              if (settings.autoplay) video.play().catch(() => {});
-            });
-            let mediaRecovered = false;
-            hls.on(Hls.Events.ERROR, (_, err) => {
-              if (!err.fatal) return;
-              if (err.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
-                mediaRecovered = true;
-                hls.recoverMediaError();
-              } else {
-                hls.destroy();
-                onStreamError?.();
-              }
-            });
-            return;
-          }
-          video.src = stream.url;
+        const Hls = await loadHlsLibrary();
+        if (scope.destroyed) return;
+        if (Hls.isSupported()) {
+          hls = new Hls({
+            loader: TunnelHlsLoader,
+            enableWorker: true,
+            // Faster first frame: start on a size-appropriate rendition and
+            // keep a small forward buffer instead of pre-fetching 30s.
+            capLevelToPlayerSize: true,
+            startLevel: -1,
+            maxBufferLength: 18,
+            maxMaxBufferLength: 40,
+            backBufferLength: 20,
+            maxBufferSize: 40 * 1000 * 1000,
+            abrEwmaDefaultEstimate: 800000
+          });
+          hls.loadSource(stream.url);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+            if (data.levels && data.levels.length > 1) {
+              qualSelect.hidden = false;
+              qualSelect.innerHTML = `<option value="-1">Auto</option>` +
+                data.levels.map((lvl, idx) => `<option value="${idx}">${lvl.height ? `${lvl.height}p` : `Level ${idx + 1}`}</option>`).join('');
+              qualSelect.onchange = () => { hls.currentLevel = Number(qualSelect.value); };
+            }
+            if (settings.autoplay) video.play().catch(() => {});
+          });
+          let mediaRecovered = false;
+          hls.on(Hls.Events.ERROR, (_, err) => {
+            if (!err.fatal) return;
+            if (err.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
+              mediaRecovered = true;
+              hls.recoverMediaError();
+            } else {
+              hls.destroy();
+              onStreamError?.();
+            }
+          });
+          return;
         }
-      } else {
-        // Direct MP4 (with optional quality sources)
+        // Native HLS is the compatibility fallback on browsers without MSE;
+        // only Hls.js can route manifests/segments through the tunnel client.
         video.src = stream.url;
+        video.addEventListener('error', () => onStreamError?.(), { once: true });
+      } else {
+        // API-hosted MP4s are fetched through Net so browser origin checks do
+        // not bypass the configured Pulsar/Wisp route. Cap buffered MP4s to
+        // avoid unexpectedly retaining an unbounded file in browser memory.
+        let mediaUrl = stream.url;
+        try {
+          const sourceUrl = new URL(stream.url);
+          if (sourceUrl.hostname === 'api.animetsu.site' && sourceUrl.pathname === '/proxy') {
+            const response = await Net.fetch(stream.url, {
+              timeout: 60000,
+              maxBytes: 180 * 1024 * 1024,
+              headers: { Referer: 'https://animetsu.site/', Origin: 'https://animetsu.site' }
+            });
+            if (!response.ok) throw new Error(`MP4 proxy returned HTTP ${response.status}`);
+            const blob = await response.blob();
+            if (scope.destroyed) return;
+            activeMediaBlobUrl = URL.createObjectURL(blob);
+            mediaUrl = activeMediaBlobUrl;
+          }
+        } catch (error) {
+          if (scope.destroyed) return;
+          throw error;
+        }
+        video.src = mediaUrl;
         if (Array.isArray(stream.sources) && stream.sources.length > 1) {
           qualSelect.hidden = false;
           qualSelect.innerHTML = stream.sources
@@ -652,6 +776,7 @@ export function mountPlayer(container, {
       video.removeAttribute('src');
       video.load();
     } catch {}
+    if (activeMediaBlobUrl) URL.revokeObjectURL(activeMediaBlobUrl);
     if (activeSeekFn) activeSeekFn = null;
   });
 

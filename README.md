@@ -39,7 +39,9 @@ python3 -m http.server 3000
 
 There is no build step. Anime catalogue and metadata requests use the browser directly where possible, then fall back to Pulsar and Wisp through the bundled libcurl transport. Failed poster/image requests also retry through the configured network backends. Relay availability and upstream provider behavior can still prevent a request from succeeding.
 
-Hls.js playlist, segment, and key requests now use the app's direct/Pulsar/Wisp fetch layer where MSE is supported. Native HLS on browsers without MSE and third-party player iframes still make their own browser requests; parent-page tunnels do not automatically proxy those requests. Third-party player iframes are intentionally unsandboxed to avoid breaking provider playback; use the external-player link if the source refuses to frame. This trades isolation for compatibility, so only use trusted provider URLs.
+Hls.js playlist, segment, and key requests use the app's direct/Pulsar/Wisp fetch layer where MSE is supported. Proxied MP4s are attempted through that layer with a 180 MiB memory cap; if the relay fails or the file is larger, playback falls back to the browser's progressive/range media loader against the Animetsu proxy so startup and seeking are not blocked by downloading the whole file. Native HLS on browsers without MSE and third-party player iframes still make their own browser requests; parent-page tunnels do not automatically proxy those requests. Third-party player iframes are intentionally unsandboxed to avoid breaking provider playback; use the external-player link if the source refuses to frame. This trades isolation for compatibility, so only use trusted provider URLs.
+
+Run the focused stream parsing checks with `node --test tests/stream-utils.test.mjs`. These cover proxy-wrapped HLS detection, MIME metadata, embed recognition, and guarding binary HLS segments advertised as `text/plain`.
 
 ## Code map
 
@@ -51,7 +53,7 @@ Hls.js playlist, segment, and key requests now use the app's direct/Pulsar/Wisp 
 | `assets/app/net.js` | Direct/Pulsar/Wisp request fallback, image transport, and settings |
 | `assets/app/pulsar.js` | WebRTC DataChannel client for Pulsar transport |
 | `assets/app/vendor/` | Bundled libcurl.js module and WASM used by tunnel transports |
-| `assets/app/player.js` | Native and sandboxed playback, minute-based progress updates |
+| `assets/app/player.js` | Native playback and unsandboxed provider embeds, minute-based progress updates |
 | `assets/app/state.js` | Network/playback preferences, display-only ratings, local watch history |
 | `assets/app/ui.js` | m3svelte mounts, cards, dialogs, and notifications |
 | `assets/app/styles.css` | Material 3 theme, responsive workspace, detail and player styles |

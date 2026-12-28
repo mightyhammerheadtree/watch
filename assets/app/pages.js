@@ -461,6 +461,8 @@ export async function renderWatchPage(container, scope, route) {
   const savedEpisode = getEpisodeProgress(animeId, epNum);
   let activeServer = route.query.get('server') || savedEpisode.server || settings.default_server || 'reanime';
   if (!getServers().some((srv) => srv.id === activeServer)) activeServer = 'reanime';
+  const preferredServer = activeServer;
+  const attemptedServers = new Set();
   let theaterMode = false;
 
   container.innerHTML = `
@@ -546,6 +548,7 @@ export async function renderWatchPage(container, scope, route) {
 
   const loadStream = async (tryAutoFallback = true) => {
     const seq = ++streamSeq;
+    attemptedServers.add(activeServer);
     playerHandle?.destroy();
     playerHandle = null;
 
@@ -568,6 +571,7 @@ export async function renderWatchPage(container, scope, route) {
     if ((!res || !res.ok) && tryAutoFallback) {
       const fallbackOrder = ['animegg', 'strmcx', 'anipmbeta', 'piratexplay', 'mega', 'zoro'].filter((s) => s !== activeServer);
       for (const candidate of fallbackOrder) {
+        attemptedServers.add(candidate);
         const fb = await resolveStream(animeId, epNum, activeAudio, candidate, {
           startAt: savedProg.progress,
           autoplay: curSettings.autoplay,
@@ -588,6 +592,37 @@ export async function renderWatchPage(container, scope, route) {
     mountResolvedStream(res);
   };
 
+  const handleSourceFailure = () => {
+    attemptedServers.add(activeServer);
+    const next = servers.find((srv) => !attemptedServers.has(srv.id));
+    if (next) {
+      activeServer = next.id;
+      renderServerControls();
+      toast(`Trying ${next.name} server…`);
+      loadStream(false);
+      return;
+    }
+
+    playerHandle?.destroy();
+    playerHandle = null;
+    const box = container.querySelector('#watch-player-box');
+    if (!box) return;
+    box.innerHTML = `
+      <div class="b-player-empty">
+        <h3>All listed sources failed for this episode</h3>
+        <p class="b-muted">Try another audio track or server, or retry source resolution.</p>
+        <button type="button" class="b-retry-sources" style="margin-top:0.75rem">Retry sources</button>
+      </div>
+    `;
+    box.querySelector('.b-retry-sources')?.addEventListener('click', () => {
+      attemptedServers.clear();
+      activeServer = preferredServer;
+      renderServerControls();
+      loadStream(true);
+    });
+    toast('All listed sources failed. You can select a server or retry.');
+  };
+
   const mountResolvedStream = (streamObj) => {
     const box = container.querySelector('#watch-player-box');
     const maxEp = episodesList.length || Number(animeInfo?.total_eps) || 9999;
@@ -606,14 +641,7 @@ export async function renderWatchPage(container, scope, route) {
       },
       onPrev: () => { if (epNum > 1) goEpisode(epNum - 1); },
       onNext: () => { if (epNum < maxEp) goEpisode(epNum + 1); },
-      onStreamError: () => {
-        const order = servers.map((s) => s.id);
-        const nextIdx = (order.indexOf(activeServer) + 1) % order.length;
-        activeServer = order[nextIdx];
-        renderServerControls();
-        toast(`Trying ${servers[nextIdx].name} server…`);
-        loadStream(false);
-      }
+      onStreamError: handleSourceFailure
     });
   };
 
@@ -726,6 +754,7 @@ export async function renderWatchPage(container, scope, route) {
           onclick: () => {
             if (activeAudio === 'sub') return;
             activeAudio = 'sub';
+            attemptedServers.clear();
             updateSettings({ source_type: 'sub' });
             renderServerControls();
             loadStream(true);
@@ -738,6 +767,7 @@ export async function renderWatchPage(container, scope, route) {
           onclick: () => {
             if (activeAudio === 'dub') return;
             activeAudio = 'dub';
+            attemptedServers.clear();
             updateSettings({ source_type: 'dub' });
             renderServerControls();
             loadStream(false);
@@ -758,6 +788,7 @@ export async function renderWatchPage(container, scope, route) {
         onclick: () => {
           if (activeServer === srv.id) return;
           activeServer = srv.id;
+          attemptedServers.clear();
           renderServerControls();
           loadStream(false);
         }

@@ -79,13 +79,10 @@ const malToAnilistCache = new Map();
 const anilistToMalCache = new Map();
 
 export async function resilientFetch(url, opts = {}, timeoutMs = 8500) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await Net.fetch(String(url), { ...opts, signal: controller.signal, timeout: timeoutMs });
-  } finally {
-    clearTimeout(timer);
-  }
+  // Net applies this timeout separately to each backend. A single outer timer
+  // here used to abort the entire fallback chain while Pulsar was still doing
+  // its 30s WebRTC handshake, which meant Wisp never got a live attempt.
+  return Net.fetch(String(url), { ...opts, timeout: timeoutMs });
 }
 
 // ───────── Multi-tier Cache ─────────
@@ -935,7 +932,7 @@ export function getServers() {
 }
 
 /** Legacy API fallback used by the MKissa resolver. */
-async function providerJson(path, timeout = 8500) {
+async function providerJson(path, timeout = 45000) {
   for (const base of [ANIMETSU_API, 'https://api.b-anime.site']) {
     try {
       const res = await resilientFetch(`${base}${path}`, {
@@ -989,7 +986,7 @@ async function fetchAnimetsuSource(provider, anilistId, track, epNum) {
   const endpoint = `${ANIMETSU_API}/watch/${provider}/${encodeURIComponent(anilistId)}/${track}/${provider}-${encodeURIComponent(epNum)}`;
   const res = await resilientFetch(endpoint, {
     headers: { Referer: ANIMETSU_REF, Origin: 'https://animetsu.site', Accept: 'application/json' }
-  }, 11000);
+  }, 45000);
   if (!res.ok) throw new Error(`${provider} API returned HTTP ${res.status}`);
   const data = await res.json();
   const found = findStreamPayload(data);

@@ -463,6 +463,7 @@ export async function renderWatchPage(container, scope, route) {
   if (!getServers().some((srv) => srv.id === activeServer)) activeServer = 'reanime';
   const preferredServer = activeServer;
   const attemptedServers = new Set();
+  const sourceErrors = [];
   let theaterMode = false;
 
   container.innerHTML = `
@@ -564,6 +565,7 @@ export async function renderWatchPage(container, scope, route) {
       autoskip_intro: curSettings.autoskip_intro,
       autoskip_outro: curSettings.autoskip_outro
     });
+    if (!res?.ok) sourceErrors.push(`${activeServer}: ${res?.error || 'source resolution failed'}`);
     spinScope.destroy();
     if (scope.destroyed || seq !== streamSeq) return;
 
@@ -579,6 +581,7 @@ export async function renderWatchPage(container, scope, route) {
           autoskip_outro: curSettings.autoskip_outro
         });
         if (scope.destroyed || seq !== streamSeq) return;
+        if (!fb?.ok) sourceErrors.push(`${candidate}: ${fb?.error || 'source resolution failed'}`);
         if (fb && fb.ok) {
           activeServer = candidate;
           renderServerControls();
@@ -592,8 +595,9 @@ export async function renderWatchPage(container, scope, route) {
     mountResolvedStream(res);
   };
 
-  const handleSourceFailure = () => {
+  const handleSourceFailure = (error) => {
     attemptedServers.add(activeServer);
+    if (error?.message) sourceErrors.push(`${activeServer}: ${error.message}`);
     const next = servers.find((srv) => !attemptedServers.has(srv.id));
     if (next) {
       activeServer = next.id;
@@ -611,11 +615,13 @@ export async function renderWatchPage(container, scope, route) {
       <div class="b-player-empty">
         <h3>All listed sources failed for this episode</h3>
         <p class="b-muted">Try another audio track or server, or retry source resolution.</p>
+        ${sourceErrors.length ? `<details class="b-source-errors"><summary>Playback diagnostics</summary><ul>${sourceErrors.slice(-12).map((message) => `<li>${escapeHtml(message)}</li>`).join('')}</ul></details>` : ''}
         <button type="button" class="b-retry-sources" style="margin-top:0.75rem">Retry sources</button>
       </div>
     `;
     box.querySelector('.b-retry-sources')?.addEventListener('click', () => {
       attemptedServers.clear();
+      sourceErrors.length = 0;
       activeServer = preferredServer;
       renderServerControls();
       loadStream(true);
@@ -755,6 +761,7 @@ export async function renderWatchPage(container, scope, route) {
             if (activeAudio === 'sub') return;
             activeAudio = 'sub';
             attemptedServers.clear();
+            sourceErrors.length = 0;
             updateSettings({ source_type: 'sub' });
             renderServerControls();
             loadStream(true);
@@ -768,6 +775,7 @@ export async function renderWatchPage(container, scope, route) {
             if (activeAudio === 'dub') return;
             activeAudio = 'dub';
             attemptedServers.clear();
+            sourceErrors.length = 0;
             updateSettings({ source_type: 'dub' });
             renderServerControls();
             loadStream(false);
@@ -789,6 +797,7 @@ export async function renderWatchPage(container, scope, route) {
           if (activeServer === srv.id) return;
           activeServer = srv.id;
           attemptedServers.clear();
+          sourceErrors.length = 0;
           renderServerControls();
           loadStream(false);
         }

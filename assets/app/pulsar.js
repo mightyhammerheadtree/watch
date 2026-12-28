@@ -181,46 +181,57 @@ export class PulsarTunnel {
     const pc = new RTCPeerConnection();
     const keepalive = pc.createDataChannel('keepalive', { ordered: true });
     keepalive.binaryType = 'arraybuffer';
-
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-
-    // Hand-crafted remote description describing the Pulsar server.
-    // The trailing empty line is required by Chrome's SDP parser.
-    const sdp = [
-      'v=0',
-      'o=- 111 222 IN IP4 0.0.0.0',
-      's=-',
-      't=0 0',
-      `m=application ${this.port} UDP/DTLS/SCTP webrtc-datachannel`,
-      `c=IN IP4 ${this.ip}`,
-      `a=ice-ufrag:${ICE_UFRAG}`,
-      `a=ice-pwd:${ICE_PWD}`,
-      `a=fingerprint:sha-256 ${FINGERPRINT}`,
-      'a=setup:active',
-      'a=mid:0',
-      'a=sctp-port:5000',
-      ''
-    ].join('\r\n');
-
-    await pc.setRemoteDescription({ type: 'answer', sdp });
-    await pc.addIceCandidate({
-      candidate: `candidate:1 1 UDP 2130706431 ${this.ip} ${this.port} typ host`,
-      sdpMid: '0',
-      sdpMLineIndex: 0
-    });
-    await waitConnected(pc);
-    await waitChannelOpen(keepalive, pc);
-
-    pc.addEventListener('connectionstatechange', () => {
-      if (['failed', 'disconnected', 'closed'].includes(pc.connectionState) && !this._dead) {
-        this._dead = true;
-        if (this.onDown) this.onDown();
-      }
-    });
-
+    // Publish the in-progress peer immediately so close()/network reconfigure
+    // can cancel the handshake instead of leaving a detached 30s connection.
     this.pc = pc;
     this.keepalive = keepalive;
+
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      // Hand-crafted remote description describing the Pulsar server.
+      // The trailing empty line is required by Chrome's SDP parser.
+      const sdp = [
+        'v=0',
+        'o=- 111 222 IN IP4 0.0.0.0',
+        's=-',
+        't=0 0',
+        `m=application ${this.port} UDP/DTLS/SCTP webrtc-datachannel`,
+        `c=IN IP4 ${this.ip}`,
+        `a=ice-ufrag:${ICE_UFRAG}`,
+        `a=ice-pwd:${ICE_PWD}`,
+        `a=fingerprint:sha-256 ${FINGERPRINT}`,
+        'a=setup:active',
+        'a=mid:0',
+        'a=sctp-port:5000',
+        ''
+      ].join('\r\n');
+
+      await pc.setRemoteDescription({ type: 'answer', sdp });
+      await pc.addIceCandidate({
+        candidate: `candidate:1 1 UDP 2130706431 ${this.ip} ${this.port} typ host`,
+        sdpMid: '0',
+        sdpMLineIndex: 0
+      });
+      await waitConnected(pc);
+      await waitChannelOpen(keepalive, pc);
+      if (this.pc !== pc || this._dead) throw new Error('Pulsar connection was closed during setup');
+
+      pc.addEventListener('connectionstatechange', () => {
+        if (['failed', 'disconnected', 'closed'].includes(pc.connectionState) && !this._dead) {
+          this._dead = true;
+          if (this.onDown) this.onDown();
+        }
+      });
+    } catch (error) {
+      try { pc.close(); } catch (_) {}
+      if (this.pc === pc) {
+        this.pc = null;
+        this.keepalive = null;
+      }
+      throw error;
+    }
   }
 
   _teardown() {
@@ -235,16 +246,26 @@ export class PulsarTunnel {
     return new DataChannelSocket(this.pc, dest);
   }
 
-  // libcurl.js transport: receives the synthetic URL built by libcurl
-  // (wss://<relay>/<hostname>:<port>) and returns a WebSocket-shaped socket.
-  makeLibcurlTransport() {
+  // libcurl.js transport: receives a synthetic URL with a destination appended
+  // to its websocket base path (host:port). The optional base also lets the
+  // WISP relay URL itself ride through Pulsar, including relays under /wisp/.
+  makeLibcurlTransport(baseUrl = 'wss://pulsar-tunnel.local/') {
+    let base;
+    try { base = new URL(baseUrl); } catch (_) { base = null; }
     return (url) => {
-      let dest;
+      let dest = '';
       try {
-        dest = new URL(url).pathname.replace(/^\//, '').replace(/\/$/, '');
+        const target = new URL(url);
+        let path = target.pathname;
+        if (base && target.origin === base.origin && path.startsWith(base.pathname)) {
+          path = path.slice(base.pathname.length);
+        }
+        dest = path.replace(/^\/+/, '').replace(/\/+$/, '');
       } catch (_) {
         const idx = url.indexOf('/', url.indexOf('//') + 2);
         dest = idx === -1 ? url : url.slice(idx + 1);
+        if (base && dest.startsWith(base.pathname)) dest = dest.slice(base.pathname.length);
+        dest = dest.replace(/^\/+/, '').replace(/\/+$/, '');
       }
       if (!dest) throw new Error('libcurl transport: no destination in URL "' + url + '"');
       if (dest.lastIndexOf(':') === -1) throw new Error('libcurl transport: invalid destination "' + dest + '"');

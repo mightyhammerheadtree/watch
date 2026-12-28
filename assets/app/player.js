@@ -80,8 +80,8 @@ export function renderCommentBodyHtml(rawText) {
   });
 }
 
-// HLS requests need the same direct → Pulsar → Wisp fallback as catalogue
-// requests; a native <video src> bypasses the app's fetch/tunnel layer.
+// HLS requests use the same direct → WISP → WISP-over-Pulsar → Pulsar
+// chain as catalogue requests; a native <video src> bypasses the app's fetch/tunnel layer.
 function apiProxyUrl(target) {
   try {
     const existing = new URL(target);
@@ -774,7 +774,8 @@ export function mountPlayer(container, {
               hls.recoverMediaError();
             } else {
               hls.destroy();
-              onStreamError?.();
+              const detail = err.error?.message || err.reason || err.details || err.type || 'playback';
+              onStreamError?.(new Error(`Fatal HLS error: ${detail}`));
             }
           });
           return;
@@ -782,12 +783,16 @@ export function mountPlayer(container, {
         // Native HLS is the compatibility fallback on browsers without MSE;
         // only Hls.js can route manifests/segments through the tunnel client.
         video.src = stream.url;
-        video.addEventListener('error', () => onStreamError?.(), { once: true });
+        video.addEventListener('error', () => {
+          const mediaError = video.error;
+          onStreamError?.(new Error(`Video media error code ${mediaError?.code || 'unknown'}${mediaError?.message ? `: ${mediaError.message}` : ''}`));
+        }, { once: true });
       } else {
         // Prefer the configured tunnel for bounded Animetsu MP4s. Large files
         // or blocked relay requests fall back to native progressive/range media
         // loading through the Animetsu proxy instead of failing at the old cap.
         let mediaUrl = stream.url;
+        let tunnelFailureMessage = '';
         try {
           const sourceUrl = new URL(stream.url);
           if (sourceUrl.hostname === 'api.animetsu.site' && sourceUrl.pathname === '/proxy') {
@@ -808,6 +813,7 @@ export function mountPlayer(container, {
               mediaUrl = activeMediaBlobUrl;
             } catch (error) {
               if (scope.destroyed) return;
+              tunnelFailureMessage = error?.message || String(error);
               console.warn('[b-anime] tunneled MP4 request failed; falling back to progressive media:', error);
             }
           }
@@ -829,11 +835,15 @@ export function mountPlayer(container, {
             }
           };
         }
-        video.addEventListener('error', () => onStreamError?.(), { once: true });
+        video.addEventListener('error', () => {
+          const mediaError = video.error;
+          const suffix = tunnelFailureMessage ? `; tunnel attempt: ${tunnelFailureMessage}` : '';
+          onStreamError?.(new Error(`Video media error code ${mediaError?.code || 'unknown'}${mediaError?.message ? `: ${mediaError.message}` : ''}${suffix}`));
+        }, { once: true });
       }
       if (settings.autoplay) video.play().catch(() => {});
-    } catch {
-      onStreamError?.();
+    } catch (error) {
+      onStreamError?.(error);
     }
   })();
 

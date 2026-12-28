@@ -1,14 +1,10 @@
-// Network layer: direct browser fetch first, then optional tunnel fallbacks.
-//
-//   auto    – direct where allowed, then Pulsar, then WISP
-//   pulsar  – Pulsar tunnel only
-//   wisp    – WISP relay only
-//
-// libcurl.js (vendor/, LGPL-3.0) provides the TLS/HTTP stack for the two
-// tunnel backends; its transport is either the built-in wisp client or our
-// Pulsar DataChannel adapter.
+// Network layer with direct, WISP, WISP-over-Pulsar, and Pulsar fallbacks.
+// Automatic requests always try browser-direct first, then WISP, then Pulsar.
+// libcurl.js (vendor/, LGPL-3.0) supplies TLS/HTTP for tunnel transports.
 
 import { PulsarTunnel, DEFAULT_SERVER } from './pulsar.js';
+import { backendChain, hostOf } from './net-routing.mjs';
+import { CarrierWebSocket } from './wisp-carrier.mjs';
 
 export const Net = {
   backend: 'auto',            // 'auto' | 'direct' | 'pulsar' | 'wisp'
@@ -33,6 +29,15 @@ const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 
 function defaultUA() { return BROWSER_UA; }
 
+function closeWispConnections(lib) {
+  try {
+    for (const [key, connection] of Object.entries(lib.wisp.wisp_connections)) {
+      try { connection?.ws?.close?.(); } catch {}
+      delete lib.wisp.wisp_connections[key];
+    }
+  } catch {}
+}
+
 function normalizeHeaders(headers, url) {
   const h = Object.assign({}, headers || {});
   if (!h['User-Agent'] && !h['user-agent']) h['User-Agent'] = defaultUA(url);
@@ -54,35 +59,19 @@ function requestSignal(opts) {
   return controller.signal;
 }
 
-function hostOf(url) {
-  try { return new URL(url).hostname; } catch (_) { return url; }
-}
-
-const TUNNEL_ONLY_HOSTS = [
-  'fanfox.net', 'mangafox.me',
-  'mangatown.com', 'mangataro.org', 'mangataro.yachts',
-  // Animetsu rejects browser requests from unapproved origins; send these
-  // requests through libcurl so the caller can supply its allowed origin.
-  'api.animetsu.site',
-];
-const TUNNEL_FIRST_HOSTS = ['api.aniclover.cc', 'api.b-anime.site'];
-function isTunnelOnly(url) {
-  const host = hostOf(url);
-  return TUNNEL_ONLY_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
-}
-
-// -- backend ordering & sticky success ----------------------------------------
-
-function backendChain(url, explicit) {
-  if (explicit && explicit !== 'auto') return explicit === 'direct' && isTunnelOnly(url) ? ['pulsar', 'wisp'] : [explicit];
-  const host = hostOf(url);
-  const tunnelFirst = TUNNEL_FIRST_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
-  const base = isTunnelOnly(url) ? ['pulsar', 'wisp', 'direct'] : (tunnelFirst ? ['pulsar', 'wisp', 'direct'] : ['direct', 'pulsar', 'wisp']);
-  const chain = [];
-  const sticky = Net._sticky.get(hostOf(url));
-  if (sticky && base.includes(sticky)) chain.push(sticky);
-  for (const backend of base) if (!chain.includes(backend)) chain.push(backend);
-  return chain;
+function waitForSignal(promise, signal) {
+  if (!signal) return Promise.resolve(promise);
+  const abortError = () => signal.reason || new DOMException('The request was aborted', 'AbortError');
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { cleanup(); reject(abortError()); };
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      value => { cleanup(); resolve(value); },
+      error => { cleanup(); reject(error); }
+    );
+  });
 }
 
 function markSuccess(backend, url) {
@@ -101,7 +90,7 @@ export function status() {
     backend: Net.backend,
     active: Object.fromEntries(Net._sticky),
     tunnel: Net._tunnel && Net._tunnel.alive ? 'up' : (Net._tunnel ? 'down' : 'idle'),
-    wisp: Net._sessionBackend === 'wisp' ? 'bound' : 'unknown',
+    wisp: ['wisp', 'wisp-pulsar'].includes(Net._sessionBackend) ? 'bound' : 'unknown',
   };
 }
 
@@ -138,34 +127,60 @@ async function loadLibcurl() {
   catch (error) { Net._libcurlPromise = null; throw error; }
 }
 
-async function tunnelFetchUnlocked(url, opts) {
-  const lib = await loadLibcurl();
-  const backend = opts._backend; // 'pulsar' | 'wisp'
-
-  if (backend === 'pulsar') {
-    // WebRTC can take ~30s to fail; don't retry the tunnel again for a while.
-    if (Net._tunnelFailedAt && Date.now() - Net._tunnelFailedAt < 60000) {
-      throw new Error('pulsar tunnel unavailable (cooling down)');
-    }
-    if (!Net._tunnel) Net._tunnel = new PulsarTunnel(Net.pulsarHost, Net.pulsarPort);
-    const wasAlive = Net._tunnel.alive;
-    try {
-      await Net._tunnel.ensure();
-      if (!wasAlive) emit();
-    } catch (e) {
+async function ensurePulsarTunnel(signal) {
+  // WebRTC can take ~30s to fail; do not immediately retry a known failure.
+  if (Net._tunnelFailedAt && Date.now() - Net._tunnelFailedAt < 60000) {
+    throw new Error('pulsar tunnel unavailable (cooling down)');
+  }
+  if (!Net._tunnel) Net._tunnel = new PulsarTunnel(Net.pulsarHost, Net.pulsarPort);
+  const tunnel = Net._tunnel;
+  const wasAlive = tunnel.alive;
+  const connecting = tunnel.ensure();
+  connecting.catch(() => {
+    if (Net._tunnel === tunnel) {
       Net._tunnelFailedAt = Date.now();
       emit();
-      throw e;
     }
-    if (Net._sessionBackend !== 'pulsar') {
-      const makeSocket = Net._tunnel.makeLibcurlTransport();
-      lib.transport = function (url) { return makeSocket(url); };
-      lib.set_websocket('wss://pulsar-tunnel.local/');
+  });
+  try {
+    await waitForSignal(connecting, signal);
+    if (!wasAlive) emit();
+    return tunnel;
+  } catch (error) {
+    if (!signal?.aborted) {
+      Net._tunnelFailedAt = Date.now();
+      emit();
+    }
+    throw error;
+  }
+}
+
+async function tunnelFetchUnlocked(url, opts) {
+  const signal = opts._requestSignal || requestSignal(opts);
+  const lib = await waitForSignal(loadLibcurl(), signal);
+  const backend = opts._backend; // 'pulsar' | 'wisp' | 'wisp-pulsar'
+
+  if (backend === 'pulsar' || backend === 'wisp-pulsar') {
+    const tunnel = await ensurePulsarTunnel(signal);
+    if (Net._sessionBackend !== backend) {
+      closeWispConnections(lib);
+      lib.wisp.setWebSocketFactory(backend === 'wisp-pulsar'
+        ? relayUrl => new CarrierWebSocket(lib, relayUrl)
+        : null);
+      if (backend === 'wisp-pulsar') {
+        lib.transport = tunnel.makeLibcurlTransport(Net.wispUrl);
+        lib.set_websocket(Net.wispUrl);
+      } else {
+        lib.transport = tunnel.makeLibcurlTransport();
+        lib.set_websocket('wss://pulsar-tunnel.local/');
+      }
       Net._session = new lib.HTTPSession();
-      Net._sessionBackend = 'pulsar';
+      Net._sessionBackend = backend;
     }
-  } else { // wisp
+  } else { // direct WISP relay
     if (Net._sessionBackend !== 'wisp') {
+      closeWispConnections(lib);
+      lib.wisp.setWebSocketFactory(null);
       if (Net._tunnel) { Net._tunnel.close(); Net._tunnel = null; }
       lib.transport = 'wisp';
       lib.set_websocket(Net.wispUrl);
@@ -182,19 +197,21 @@ async function tunnelFetchUnlocked(url, opts) {
     headers,
     body: opts.body,
     redirect: 'follow',
-    signal: requestSignal(opts),
+    signal,
   });
   return res;
 }
 
 // libcurl uses one active session/transport; serialize tunnel requests.
 async function tunnelFetch(url, opts, consume = response => response) {
+  const signal = requestSignal(opts);
   const previous = Net._tunnelQueue;
   let release;
-  Net._tunnelQueue = new Promise(resolve => { release = resolve; });
-  await previous;
+  const turn = new Promise(resolve => { release = resolve; });
+  Net._tunnelQueue = previous.then(() => turn);
   try {
-    const response = await tunnelFetchUnlocked(url, opts);
+    await waitForSignal(previous, signal);
+    const response = await tunnelFetchUnlocked(url, { ...opts, _requestSignal: signal });
     // Keep the shared libcurl session reserved until the caller has consumed
     // the body; otherwise another relay request can corrupt an in-flight body.
     return await consume(response);
@@ -207,10 +224,11 @@ async function tunnelFetch(url, opts, consume = response => response) {
 // HTML page masquerading as a 200).
 
 async function tryChain(url, opts, handle) {
-  const chain = backendChain(url, opts.backend || Net.backend);
+  const chain = backendChain(url, opts.backend || Net.backend, Net._sticky.get(hostOf(url)));
   let lastError = null;
+  const attempts = [];
   for (const backend of chain) {
-    if (backend === 'direct' && (opts.noDirect || isTunnelOnly(url))) continue;
+    if (backend === 'direct' && opts.noDirect) continue;
     try {
       const result = backend === 'direct'
         ? await handle(await directFetch(url, opts), backend)
@@ -219,11 +237,18 @@ async function tryChain(url, opts, handle) {
       return result;
     } catch (error) {
       lastError = error;
+      attempts.push({ backend, message: error?.message || String(error) });
       if (error?.final) throw error;
       if (Net._sticky.get(hostOf(url)) === backend) Net._sticky.delete(hostOf(url));
     }
   }
-  throw lastError || new Error('all network backends failed for ' + url);
+  if (attempts.length > 1) {
+    const detail = attempts.map(({ backend, message }) => `${backend}: ${message}`).join(' | ');
+    const error = new Error(`All network routes failed for ${hostOf(url)} — ${detail}`, { cause: lastError });
+    error.attempts = attempts;
+    throw error;
+  }
+  throw lastError || new Error('all network backends failed for ' + hostOf(url));
 }
 
 const CHALLENGE_RE = /bot challenge|just a moment|cf-chl|cloudflare|attention required|pardon our interruption|checking your browser/i;
@@ -378,9 +403,16 @@ async function readResponseBody(res, maxBytes = 0) {
 export async function fetchResponse(url, opts = {}) {
   return tryChain(url, Object.assign({ timeout: 25000 }, opts), async (res, backend) => {
     const body = await readResponseBody(res, opts.maxBytes || 0);
-    const bodyText = new TextDecoder().decode(body.slice(0, 1200));
-    if ([403, 407, 408, 429].includes(res.status) || res.status >= 500 || isChallenge(bodyText)) {
-      throw new Error(`retryable HTTP ${res.status} via ${backend}`);
+    const contentType = res.headers?.get?.('content-type') || '';
+    const textResponse = /(?:json|text|html|xml|javascript)/i.test(contentType);
+    const bodyText = textResponse ? new TextDecoder().decode(body.slice(0, 1200)) : '';
+    const retryableStatus = [403, 407, 408, 429].includes(res.status) || res.status >= 500;
+    if (retryableStatus || (textResponse && isChallenge(bodyText))) {
+      const hint = bodyText.replace(/\\s+/g, ' ').trim().slice(0, 180);
+      const error = new Error(`retryable HTTP ${res.status} via ${backend}${hint ? `: ${hint}` : ''}`);
+      error.backend = backend;
+      error.status = res.status;
+      throw error;
     }
     const headers = new Headers();
     try { res.headers?.forEach?.((value, key) => headers.append(key, value)); } catch {}

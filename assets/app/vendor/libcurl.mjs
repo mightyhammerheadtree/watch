@@ -145,7 +145,9 @@ class WispConnection extends EventTarget {
   }
 
   connect_ws() {
-    this.ws = new WebSocket(this.wisp_url);
+    this.ws = _wisp_websocket_factory
+      ? _wisp_websocket_factory(this.wisp_url)
+      : new WebSocket(this.wisp_url);
     this.ws.binaryType = "arraybuffer";
     this.connecting = true;
 
@@ -248,6 +250,7 @@ class WispConnection extends EventTarget {
 //polyfill the DOM Websocket API so that applications using wsproxy can easily use wisp with minimal changes
 
 const _wisp_connections = {};
+let _wisp_websocket_factory = null;
 
 class WispWebSocket extends EventTarget {
   constructor(url, protocols) {
@@ -1123,19 +1126,25 @@ Several C libraries are used, and their licenses are listed below:
   }
 
   cleanup(error=0) {
-    if (!this.connected)
+    if (this._cleaned || (!this.connected && !this.http_handle))
       return;
-    if (this.recv_loop) 
+    this._cleaned = true;
+    const wasConnected = this.connected;
+    if (this.recv_loop)
       clearInterval(this.recv_loop);
-    
-    super.close();
+
+    // A failed connection can reach cleanup before finish_callback marks it
+    // connected. Close that in-flight session too; otherwise a carrier timeout
+    // leaves its libcurl request alive indefinitely.
     this.connected = false;
+    this.http_handle = null;
+    super.close();
 
     if (error) {
       error_msg(`Websocket "${this.url}" encountered error code ${error}: ${get_error_str(error)}`);
       this.onerror(error);
     }
-    else {
+    else if (wasConnected) {
       this.onclose();
     }
   }
@@ -1486,7 +1495,13 @@ api = {
   wisp: {
     wisp_connections: _wisp_connections,
     WispConnection: WispConnection,
-    WispWebSocket: WispWebSocket  
+    WispWebSocket: WispWebSocket,
+    setWebSocketFactory(factory) {
+      if (factory !== null && typeof factory !== "function") {
+        throw new TypeError("WISP WebSocket factory must be a function or null");
+      }
+      _wisp_websocket_factory = factory;
+    }
   },
 
   transport: "wisp",

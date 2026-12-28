@@ -89,8 +89,8 @@ function buildSettingsDrawer() {
   content.innerHTML = `
     <section class="set-block"><h3>Network</h3>
       <label class="setting-label" for="network-backend">Connection mode</label>
-      <select id="network-backend"><option value="auto">Automatic · direct, then Pulsar/Wisp</option><option value="direct">Direct where allowed · tunnels for blocked sources</option><option value="pulsar">Pulsar tunnel</option><option value="wisp">Wisp relay</option></select>
-      <p class="setting-help">Automatic mode falls back to Pulsar and Wisp if direct requests fail. Anime source APIs prefer the tunnel routes in automatic mode.</p>
+      <select id="network-backend"><option value="auto">Automatic · direct, WISP, then Pulsar</option><option value="direct">Direct only</option><option value="pulsar">Pulsar tunnel</option><option value="wisp">Wisp relay</option></select>
+      <p class="setting-help">Automatic mode tries browser-direct first, then WISP, WISP over Pulsar, and finally Pulsar directly. Tunnel attempts are only made when the preceding route fails.</p>
       <label class="setting-label" for="pulsar-host">Pulsar server</label><input id="pulsar-host" type="text" autocomplete="off" />
       <label class="setting-label" for="pulsar-port">Pulsar port</label><input id="pulsar-port" type="number" min="1" max="65535" />
       <label class="setting-label" for="wisp-url">Wisp relay URL</label><input id="wisp-url" type="url" autocomplete="off" />

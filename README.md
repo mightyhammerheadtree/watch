@@ -25,9 +25,9 @@ Each row represents the most recently watched episode for one anime. The server 
 
 ## Playback sources and networking
 
-The server picker now includes Reanime, StreamCX, AniPM Beta, AniPM, Aniyan, AnimeGG, PirateX, Shiro/Roo, AniKoto, TryEmbed, MKissa, MegaPlay, and Zoro. The Animetsu API resolvers use AniList IDs and tunnel-first requests; API stream URLs are wrapped with the provided `/proxy` endpoint and Animetsu referrer/origin parameters. Shiro, TryEmbed, MegaPlay, and Zoro use their listed API or embed formats. Upstream availability and response formats can change; successful source resolution is not guaranteed.
+The server picker now includes Reanime, StreamCX, AniPM Beta, AniPM, Aniyan, AnimeGG, PirateX, Shiro/Roo, AniKoto, TryEmbed, MKissa, MegaPlay, and Zoro. The Animetsu API resolvers use AniList IDs; API stream URLs are wrapped with the provided `/proxy` endpoint and Animetsu referrer/origin parameters. Shiro, TryEmbed, MegaPlay, and Zoro use their listed API or embed formats. Upstream availability and response formats can change; successful source resolution is not guaranteed.
 
-The supplied notes only gave FlixCloud's home page and an incomplete ADP `/e/...` path, so those two are not exposed as episode servers rather than opening a non-player page or guessing an ID format. Animetsu's API may reject requests from non-allowed origins; tunnel requests send the Animetsu referrer/origin headers where possible, but the API can still deny them.
+The supplied notes only gave FlixCloud's home page and an incomplete ADP `/e/...` path, so those two are not exposed as episode servers rather than opening a non-player page or guessing an ID format. Automatic network requests try browser-direct, then WISP, then WISP carried over Pulsar, and finally Pulsar directly. Direct-first requests depend on the target's CORS policy; the network layer reports attempted routes when all options fail.
 
 ## Run it
 
@@ -37,11 +37,11 @@ Serve the repository with any static web server that falls back to `index.html` 
 python3 -m http.server 3000
 ```
 
-There is no build step. Anime catalogue and metadata requests use the browser directly where possible, then fall back to Pulsar and Wisp through the bundled libcurl transport. Failed poster/image requests also retry through the configured network backends. Relay availability and upstream provider behavior can still prevent a request from succeeding.
+There is no build step. Anime catalogue and metadata requests use the same automatic direct → WISP → WISP-over-Pulsar → Pulsar fallback chain. Failed poster/image requests also retry through the configured network backends. Relay availability, CORS policy, and upstream provider behavior can still prevent a request from succeeding.
 
-Hls.js playlist, segment, and key requests use the app's direct/Pulsar/Wisp fetch layer where MSE is supported. Proxied MP4s are attempted through that layer with a 180 MiB memory cap; if the relay fails or the file is larger, playback falls back to the browser's progressive/range media loader against the Animetsu proxy so startup and seeking are not blocked by downloading the whole file. Native HLS on browsers without MSE and third-party player iframes still make their own browser requests; parent-page tunnels do not automatically proxy those requests. Third-party player iframes are intentionally unsandboxed to avoid breaking provider playback; use the external-player link if the source refuses to frame. This trades isolation for compatibility, so only use trusted provider URLs.
+Hls.js playlist, segment, and key requests use the app's direct/WISP/WISP-over-Pulsar/Pulsar fallback chain where MSE is supported. Proxied MP4s are attempted through that layer with a 180 MiB memory cap; if the relay fails or the file is larger, playback falls back to the browser's progressive/range media loader against the Animetsu proxy so startup and seeking are not blocked by downloading the whole file. Native HLS on browsers without MSE and third-party player iframes still make their own browser requests; parent-page tunnels do not automatically proxy those requests. Third-party player iframes are intentionally unsandboxed to avoid breaking provider playback; use the external-player link if the source refuses to frame. This trades isolation for compatibility, so only use trusted provider URLs.
 
-Run the focused stream parsing checks with `node --test tests/stream-utils.test.mjs`. These cover proxy-wrapped HLS detection, MIME metadata, embed recognition, and guarding binary HLS segments advertised as `text/plain`.
+Run the focused networking and stream parsing checks with `node --test tests/*.test.mjs`. They cover direct-first route order (including WISP-over-Pulsar), proxy-wrapped HLS detection, MIME metadata, embed recognition, and guarding binary HLS segments advertised as `text/plain`.
 
 ## Code map
 
@@ -50,7 +50,7 @@ Run the focused stream parsing checks with `node --test tests/stream-utils.test.
 | `assets/app/main.js` | Search header, history import/export, route dispatch |
 | `assets/app/pages.js` | Search, anime detail, and watch pages |
 | `assets/app/engine.js` | Anime catalogue, metadata, logos, episodes, and stream resolution |
-| `assets/app/net.js` | Direct/Pulsar/Wisp request fallback, image transport, and settings |
+| `assets/app/net.js` | Direct/WISP/WISP-over-Pulsar/Pulsar request fallback, image transport, and settings |
 | `assets/app/pulsar.js` | WebRTC DataChannel client for Pulsar transport |
 | `assets/app/vendor/` | Bundled libcurl.js module and WASM used by tunnel transports |
 | `assets/app/player.js` | Native playback and unsandboxed provider embeds, minute-based progress updates |

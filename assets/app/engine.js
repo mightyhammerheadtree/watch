@@ -17,6 +17,7 @@ const SUPABASE_URL = 'https://sdiudutweiotvhwpmyis.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_rulrCMOcT0vTPP1XsBS4sQ_dZZihNex';
 
 import Net from './net.js';
+import { streamType } from './stream-utils.mjs';
 
 export function configureNetwork(settings = {}) {
   Net.configure({
@@ -960,13 +961,6 @@ function proxyOn(base, url) {
   return proxy.href;
 }
 
-function streamType(url, type = '') {
-  const kind = String(type || '').toLowerCase();
-  if (/embed|iframe|html/.test(kind)) return 'iframe';
-  if (/mpegurl|hls|m3u8/.test(kind) || /\.m3u8(?:[?#]|$)/i.test(String(url))) return 'hls';
-  return 'mp4';
-}
-
 function findStreamPayload(payload) {
   const roots = [payload, payload?.data, payload?.result, payload?.stream, payload?.media].filter(Boolean);
   for (const root of roots) {
@@ -980,7 +974,11 @@ function findStreamPayload(payload) {
         || candidate.streamUrl || candidate.stream_url || candidate.proxied_stream_url || candidate.proxy_url
         || candidate.iframe || item.url || item.file || item.streamUrl || item.stream_url || item.proxied_stream_url;
       if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
-        return { url, type: candidate.type || candidate.kind || candidate.extractedType || item.type || '', referer: candidate.referer || candidate.headers?.Referer || item.referer || '' };
+        return {
+          url,
+          type: candidate.type || candidate.kind || candidate.extractedType || candidate.mimeType || candidate.mime_type || item.type || item.kind || item.mimeType || item.mime_type || '',
+          referer: candidate.referer || candidate.headers?.Referer || item.referer || ''
+        };
       }
     }
   }

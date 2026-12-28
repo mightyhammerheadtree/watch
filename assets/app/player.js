@@ -4,6 +4,7 @@
 import { createScope, escapeHtml, formatDuration, toast } from './ui.js';
 import { getSettings, saveWatchProgress } from './state.js';
 import Net from './net.js';
+import { isHlsTextResponse } from './stream-utils.mjs';
 
 let hlsLoadPromise = null;
 
@@ -150,9 +151,15 @@ class TunnelHlsLoader {
       }
       this.responseHeaders = response.headers;
       const type = response.headers.get('content-type') || '';
-      const isText = context.responseType === 'text' || /mpegurl|text\/plain/i.test(type);
-      let data = isText ? await response.text() : await response.arrayBuffer();
-      if (isText && /mpegurl/i.test(type) || (isText && String(data).includes('#EXTM3U'))) {
+      const mediaUrl = unwrapApiProxy(context.url);
+      const isPlaylist = isHlsTextResponse({
+        responseType: context.responseType,
+        type: context.type,
+        url: mediaUrl,
+        contentType: type
+      });
+      let data = isPlaylist ? await response.text() : await response.arrayBuffer();
+      if (isPlaylist && (/mpegurl/i.test(type) || String(data).includes('#EXTM3U') || /\.m3u8(?:[?#]|$)/i.test(mediaUrl))) {
         data = rewriteProxiedManifest(data, context.url);
       }
       if (this.stats.aborted) return;
@@ -489,6 +496,7 @@ export function mountPlayer(container, {
 
   let hls = null;
   let activeMediaBlobUrl = '';
+  let mediaRequestController = null;
   let hideHudTimer = null;
   let activeSkipTarget = null;
   let lastSavedSec = -10;
@@ -776,28 +784,35 @@ export function mountPlayer(container, {
         video.src = stream.url;
         video.addEventListener('error', () => onStreamError?.(), { once: true });
       } else {
-        // API-hosted MP4s are fetched through Net so browser origin checks do
-        // not bypass the configured Pulsar/Wisp route. Cap buffered MP4s to
-        // avoid unexpectedly retaining an unbounded file in browser memory.
+        // Prefer the configured tunnel for bounded Animetsu MP4s. Large files
+        // or blocked relay requests fall back to native progressive/range media
+        // loading through the Animetsu proxy instead of failing at the old cap.
         let mediaUrl = stream.url;
         try {
           const sourceUrl = new URL(stream.url);
           if (sourceUrl.hostname === 'api.animetsu.site' && sourceUrl.pathname === '/proxy') {
-            const response = await Net.fetch(stream.url, {
-              timeout: 60000,
-              maxBytes: 180 * 1024 * 1024,
-              headers: { Referer: 'https://animetsu.site/', Origin: 'https://animetsu.site' }
-            });
-            if (!response.ok) throw new Error(`MP4 proxy returned HTTP ${response.status}`);
-            const blob = await response.blob();
-            if (scope.destroyed) return;
-            activeMediaBlobUrl = URL.createObjectURL(blob);
-            mediaUrl = activeMediaBlobUrl;
+            mediaRequestController = new AbortController();
+            try {
+              const response = await Net.fetch(stream.url, {
+                signal: mediaRequestController.signal,
+                timeout: 60000,
+                maxBytes: 180 * 1024 * 1024,
+                headers: { Referer: 'https://animetsu.site/', Origin: 'https://animetsu.site' }
+              });
+              if (!response.ok) throw new Error(`MP4 proxy returned HTTP ${response.status}`);
+              const contentType = response.headers.get('content-type') || '';
+              if (/text\/html|application\/json/i.test(contentType)) throw new Error('MP4 proxy returned a document instead of media');
+              const blob = await response.blob();
+              if (scope.destroyed) return;
+              activeMediaBlobUrl = URL.createObjectURL(blob);
+              mediaUrl = activeMediaBlobUrl;
+            } catch (error) {
+              if (scope.destroyed) return;
+              console.warn('[b-anime] tunneled MP4 request failed; falling back to progressive media:', error);
+            }
           }
-        } catch (error) {
-          if (scope.destroyed) return;
-          throw error;
-        }
+        } catch {}
+        if (scope.destroyed) return;
         video.src = mediaUrl;
         if (Array.isArray(stream.sources) && stream.sources.length > 1) {
           qualSelect.hidden = false;
@@ -835,6 +850,7 @@ export function mountPlayer(container, {
       video.removeAttribute('src');
       video.load();
     } catch {}
+    mediaRequestController?.abort();
     if (activeMediaBlobUrl) URL.revokeObjectURL(activeMediaBlobUrl);
     subtitleRequests.forEach((request) => request.abort());
     subtitleBlobUrls.forEach((url) => URL.revokeObjectURL(url));

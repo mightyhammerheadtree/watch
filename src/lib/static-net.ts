@@ -409,6 +409,33 @@ async function libcurlFetch(
 
 // ---- the chain ----------------------------------------------------------------
 
+// Hosts whose direct fetch cannot work from a browser: no CORS headers (or a
+// Referer gate), so the direct hop only ever logs a console CORS error and
+// burns a timeout before the chain falls through. Seeded with the data APIs'
+// upstreams; learned at runtime (below) for everything else. TMDB is absent
+// on purpose — it sends Access-Control-Allow-Origin and direct is fastest.
+const NO_DIRECT_HOSTS = [
+  "mangadex.org",
+  "mangapill.com",
+  "readdetectiveconan.com",
+  "tracks.monochrome.st",
+  "rest.opensubtitles.org",
+];
+const directBlockedHosts = new Set<string>(NO_DIRECT_HOSTS);
+
+function directBlockedFor(url: string): boolean {
+  const host = hostOf(url).toLowerCase();
+  for (const blocked of directBlockedHosts) {
+    if (host === blocked || host.endsWith(`.${blocked}`)) return true;
+  }
+  return false;
+}
+
+/** Test hook: is the direct hop currently skipped for this host? */
+export function isDirectBlocked(url: string): boolean {
+  return directBlockedFor(url);
+}
+
 const ATTEMPT_TIMEOUT_MS: Record<StaticBackend, number> = {
   direct: 12_000,
   wisp: 20_000,
@@ -429,6 +456,10 @@ export async function staticFetch(url: string, init: StaticFetchInit = {}): Prom
   let lastError: unknown = null;
 
   for (const backend of chain) {
+    // A host that already failed direct (CORS/blocked) is not retried direct:
+    // every retry is a console CORS error and a wasted timeout, multiplied
+    // by however many pages a list check fetches.
+    if (backend === "direct" && directBlockedFor(url)) continue;
     const { signal, cleanup } = combineSignals(
       init.signal ?? undefined,
       init.timeoutMs ?? ATTEMPT_TIMEOUT_MS[backend],
@@ -451,6 +482,16 @@ export async function staticFetch(url: string, init: StaticFetchInit = {}): Prom
       cleanup();
       lastError = error;
       attempts.push({ backend, message: error instanceof Error ? error.message : String(error) });
+      // A network-level direct failure (CORS, blocked, DNS) will fail the
+      // same way next time; remember the host for this page load. Caller
+      // aborts (AbortError with our signal aborted) don't count.
+      if (
+        backend === "direct" &&
+        error instanceof TypeError &&
+        !init.signal?.aborted
+      ) {
+        directBlockedHosts.add(hostOf(url).toLowerCase());
+      }
       if (init.signal?.aborted) break;
     }
   }
@@ -485,4 +526,6 @@ export function resetStaticNetForTests(): void {
   libcurlSession = null;
   libcurlTunnel = null;
   libcurlQueue = Promise.resolve();
+  directBlockedHosts.clear();
+  for (const host of NO_DIRECT_HOSTS) directBlockedHosts.add(host);
 }

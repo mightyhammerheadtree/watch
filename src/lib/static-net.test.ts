@@ -136,9 +136,10 @@ describe("wispCandidates", () => {
     expect(out.filter((url) => url === "wss://cfg.example/")).toHaveLength(1);
     expect(out).toContain("wss://pool.example/wind/");
   });
-  it("same-origin /wind/ is the last resort, after the public pool", () => {
+  it("never probes same-origin /wind/ (a static host has no relay there)", () => {
     const out = wispCandidates(loc, "", "", []);
-    expect(out[out.length - 1]).toBe("wss://static.example/wind/");
+    expect(out).not.toContain("wss://static.example/wind/");
+    expect(out[0]).toBe("wss://anura.pro/");
     expect(out.length).toBeGreaterThan(2);
   });
 });

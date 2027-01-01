@@ -39,10 +39,18 @@ function wispCandidatesForEngine(override: string, configured: string, pool?: st
   const out: string[] = [];
   const seen = new Set<string>();
   for (const url of [configured, ...(pool ?? [])]) {
-    if (url && !seen.has(url)) {
-      seen.add(url);
-      out.push(url);
+    if (!url || seen.has(url)) continue;
+    // Never probe a same-origin /wind/ relay on a static host: there is no
+    // server there, and the failed handshake is pure console noise (it is
+    // how resolveWispServer's old fallback used to leak in here).
+    try {
+      const parsed = new URL(url);
+      if (parsed.host === location.host && parsed.pathname.endsWith("/wind/")) continue;
+    } catch {
+      continue;
     }
+    seen.add(url);
+    out.push(url);
   }
   return out;
 }

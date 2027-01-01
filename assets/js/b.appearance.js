@@ -100,8 +100,16 @@ function applyAppearance(doc, choice, systemPrefersDark) {
 function applyAccent(doc, accent) {
   const link = doc.getElementById("colorlink");
   if (!link) return;
-  const href = `/assets/css/colors/${accent}.css`;
+  // Resolve against the link's own href (document-relative in index.html), not
+  // the server root: a build served from a sub-path (/watch/) 404s on
+  // "/assets/..." but the same relative file resolves fine.
   const current = link.getAttribute ? link.getAttribute("href") : link.href;
+  let href;
+  try {
+    href = new URL(`assets/css/colors/${accent}.css`, doc.baseURI).href;
+  } catch {
+    href = `/assets/css/colors/${accent}.css`;
+  }
   if (current !== href) link.setAttribute("href", href);
 }
 

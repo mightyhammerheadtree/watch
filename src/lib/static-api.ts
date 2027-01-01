@@ -724,6 +724,54 @@ function installMediaRewriter(): void {
     });
   }
 
+  // <img src> set through the property (React does) starts loading the moment
+  // the element is inserted — before a MutationObserver callback can swap it,
+  // which is why every cover used to log a 404 from the static host first.
+  // Intercept the setter instead: show a transparent placeholder now, fetch
+  // the blob through the chain, then swap it in. The observer above stays as
+  // the backstop for parser-inserted images.
+  const imgSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  if (imgSrc?.set && imgSrc?.get) {
+    const nativeSet = imgSrc.set;
+    const PLACEHOLDER =
+      "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const requested = new WeakMap<Element, string>();
+    Object.defineProperty(HTMLImageElement.prototype, "src", {
+      configurable: true,
+      enumerable: imgSrc.enumerable,
+      get: imgSrc.get,
+      set(value: string) {
+        const isApiSrc =
+          typeof value === "string" && (value.startsWith("/api/") || value.startsWith("api/"));
+        if (!isApiSrc) {
+          nativeSet.call(this, value);
+          return;
+        }
+        if (requested.get(this) === value) return;
+        requested.set(this, value);
+        nativeSet.call(this, PLACEHOLDER);
+        const element = this as unknown as Element;
+        void (async () => {
+          try {
+            const response = await handleStaticApi(value.startsWith("/") ? value : `/${value}`);
+            if (!response?.ok) return;
+            const url = URL.createObjectURL(await response.blob());
+            if (requested.get(element) !== value) {
+              URL.revokeObjectURL(url);
+              return;
+            }
+            const previous = blobs.get(element);
+            blobs.set(element, url);
+            nativeSet.call(this, url);
+            if (previous) URL.revokeObjectURL(previous);
+          } catch {
+            // keep the placeholder; no 404 storm, no broken-icon spam
+          }
+        })();
+      },
+    });
+  }
+
   const scan = (root: ParentNode): void => {
     root.querySelectorAll?.("img, audio, video, source").forEach(rewrite);
   };

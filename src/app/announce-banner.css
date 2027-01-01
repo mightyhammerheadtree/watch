@@ -1,0 +1,73 @@
+/* The announcement banner, in the Shell's banner slot: the legacy bar
+   (assets/css/announcements.css), an accent-tinted strip at least 34px tall,
+   sitting in flow at the top of the page. */
+
+.announce {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: announce-in var(--t-panel) var(--ease) both;
+}
+
+.announce.is-closing {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--d-exit) var(--ease-exit), opacity var(--d-exit) var(--ease-exit);
+}
+
+.announce-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.announce-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 6px 44px;
+  background: var(--accent-container);
+  color: var(--text-bright);
+  font-size: var(--fs-sm);
+}
+
+.announce-text {
+  margin: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: 1.25;
+  text-align: center;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.announce-link {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.announce-close {
+  position: absolute;
+  /* 32px in a 34px bar. */
+  top: 1px;
+  right: 6px;
+}
+
+@keyframes announce-in {
+  from { grid-template-rows: 0fr; opacity: 0; }
+}
+
+html.no-motion .announce,
+html.no-motion .announce.is-closing {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announce,
+  .announce.is-closing {
+    animation: none;
+    transition: none;
+  }
+}

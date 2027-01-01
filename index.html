@@ -1,51 +1,289 @@
 <!doctype html>
-<html lang="en" data-mode="anime">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>b-anime — anime search & playback</title>
-    <meta name="description" content="Search anime, explore show details, and continue watching with b-anime." />
-    <meta name="keywords" content="b-anime, anime search, watch anime" />
-    <meta name="theme-color" content="#000000" />
-    <meta name="color-scheme" content="dark" />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="b-anime" />
-    <meta property="og:title" content="b-anime — anime search & playback" />
-    <meta property="og:description" content="Search anime, explore show details, and continue watching." />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="b-anime" />
-    <link rel="preconnect" href="https://kitsu.io" crossorigin />
-    <link rel="preconnect" href="https://media.kitsu.app" crossorigin />
-    <link rel="preconnect" href="https://api.ani.zip" crossorigin />
-    <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/manrope-latin.woff2" crossorigin />
-    <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/nunito-sans-latin.woff2" crossorigin />
-    <link rel="stylesheet" href="./assets/app/styles.css?v=20261129f" />
-    <link rel="modulepreload" href="./assets/m3svelte.js" />
-    <link rel="modulepreload" href="./assets/app/main.js" />
+    <link rel="icon" type="image/webp" href="./assets/img/fav.webp" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>breeze</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@300..700&display=swap">
+    <!-- The static fork ships no analytics: upstream's Google tag was removed. -->
+    <!-- vite-ignore keeps this link out of the bundle: b.appearance.js swaps its href per accent and anchors the custom-accent style after it. -->
+    <link rel="stylesheet" href="./assets/css/colors/default.css" id="colorlink" vite-ignore>
+
+    <script src="./assets/js/b.config.js"></script>
+    <script src="./assets/js/b.appearance.js"></script>
+    <script src="./assets/js/b.glyphs.js"></script>
+    <script src="./assets/js/b.monitor.js"></script>
+
+    <!-- Launch screen styles are inline so the splash paints before the bundle loads.
+         Literal values only: the design tokens ship with the bundle. -->
+    <style>
+      body { margin: 0; }
+      .launch-screen, .launch-screen::before, .launch-screen::after, .launch-screen *, .launch-screen *::before, .launch-screen *::after { box-sizing: border-box; }
+
+      /* Launch / splash screen. Covers everything until the app is ready, then
+         fades out and removes itself. Fixed light palette: it reads as a product
+         site whatever the theme. */
+      .launch-screen {
+        --lp-ink: #14213d;
+        --lp-muted: #5b6577;
+        --lp-line: #e3e8ef;
+        --lp-brand: #2563eb;
+        position: fixed;
+        inset: 0;
+        z-index: 999999;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        align-items: stretch;
+        gap: 0;
+        background: #f6f8fc;
+        color: var(--lp-ink);
+        overflow: hidden;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+
+      .lp-nav {
+        display: flex;
+        align-items: center;
+        gap: 32px;
+        padding: 18px 6vw;
+        background: #fff;
+        border-bottom: 1px solid var(--lp-line);
+        font-size: 0.9rem;
+      }
+
+      .lp-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        font-size: 1.1rem;
+      }
+
+      .lp-mark {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: var(--lp-brand);
+        color: #fff;
+        font-size: 0.95rem;
+      }
+
+      .lp-links {
+        display: flex;
+        gap: 24px;
+        margin-right: auto;
+        color: var(--lp-muted);
+      }
+
+      .lp-signin {
+        font-weight: 600;
+        color: var(--lp-brand);
+      }
+
+      .lp-hero {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        justify-content: center;
+        gap: 6vw;
+        padding: 0 6vw;
+      }
+
+      .lp-copy {
+        max-width: 440px;
+        animation: lp-rise 600ms 100ms cubic-bezier(0.2, 0, 0, 1) both;
+      }
+
+      .lp-eyebrow {
+        color: var(--lp-brand);
+        font-size: 0.8rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .lp-copy h1 {
+        margin: 12px 0;
+        font-size: clamp(1.8rem, 4vw, 2.8rem);
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+      }
+
+      .lp-copy p {
+        margin: 0 0 24px;
+        color: var(--lp-muted);
+        line-height: 1.5;
+      }
+
+      .lp-cta {
+        display: inline-block;
+        padding: 12px 22px;
+        border-radius: 10px;
+        background: var(--lp-brand);
+        color: #fff;
+        font-weight: 600;
+      }
+
+      .lp-card {
+        width: min(380px, 100%);
+        padding: 18px;
+        border: 1px solid var(--lp-line);
+        border-radius: 16px;
+        background: #fff;
+        box-shadow: 0 20px 50px rgba(20, 33, 61, 0.1);
+        font-size: 0.88rem;
+        animation: lp-rise 600ms 250ms cubic-bezier(0.2, 0, 0, 1) both;
+      }
+
+      .lp-card-head {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 10px;
+        font-weight: 700;
+      }
+
+      .lp-card-head span:last-child {
+        color: var(--lp-muted);
+        font-weight: 500;
+      }
+
+      .lp-row {
+        display: grid;
+        grid-template-columns: 1fr 48px 48px 40px;
+        padding: 10px 0;
+        border-top: 1px solid var(--lp-line);
+      }
+
+      .lp-row b {
+        color: var(--lp-brand);
+      }
+
+      .lp-row-h {
+        border-top: 0;
+        color: var(--lp-muted);
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+      }
+
+      .lp-bar {
+        height: 6px;
+        margin-top: 8px;
+        border-radius: 3px;
+        background: var(--lp-line);
+        overflow: hidden;
+      }
+
+      .lp-bar i {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+        background: var(--lp-brand);
+        animation: lp-fill 2400ms 100ms cubic-bezier(0.2, 0, 0, 1) both;
+      }
+
+      @media (max-width: 760px) {
+        .lp-links, .lp-signin { display: none; }
+        .lp-hero { flex-direction: column; justify-content: center; gap: 28px; }
+      }
+
+      .launch-screen.is-leaving {
+        animation: launch-fade-out 600ms cubic-bezier(0.2, 0, 0, 1) forwards;
+        pointer-events: none;
+      }
+
+      @keyframes lp-rise {
+        from { opacity: 0; transform: translateY(12px); }
+      }
+
+      @keyframes lp-fill {
+        from { width: 0; }
+        to { width: 86%; }
+      }
+
+      @keyframes launch-fade-out {
+        to { opacity: 0; }
+      }
+
+      .no-motion .lp-copy,
+      .no-motion .lp-card,
+      .no-motion .lp-bar i {
+        animation: none;
+      }
+
+      .no-motion .lp-bar i {
+        width: 86%;
+      }
+
+      .no-motion .launch-screen.is-leaving {
+        display: none;
+      }
+
+      /* Hold the home entrance until the splash starts fading, so it plays as the
+         splash clears rather than hidden behind it. */
+      body:has(#launch-screen:not(.is-leaving)) .homecontent > * {
+        animation-play-state: paused;
+      }
+    </style>
   </head>
-  <body data-mode="anime">
-    <div id="b-anime-boot" aria-hidden="true"><div class="b-boot-inner"><span>b-anime</span></div></div>
-    <header class="z-header" id="z-header">
-      <div class="z-header-inner">
-        <button type="button" id="brand-home" class="b-brand" aria-label="b-anime home"><span aria-hidden="true">B</span><strong>b-anime</strong></button>
-        <div class="z-search" id="top-search-wrap">
-          <div class="z-search-field" id="top-search-field"></div>
-          <div id="top-search-dropdown" class="z-qsearch" hidden></div>
+  <body>
+    <div class="launch-screen" id="launch-screen" aria-hidden="true">
+      <header class="lp-nav">
+        <span class="lp-brand"><span class="lp-mark">G</span>Gradewell</span>
+        <span class="lp-links"><span>Gradebook</span><span>Attendance</span><span>Reports</span><span>Pricing</span></span>
+        <span class="lp-signin">Sign in</span>
+      </header>
+      <main class="lp-hero">
+        <div class="lp-copy">
+          <span class="lp-eyebrow">Gradebook for teachers</span>
+          <h1>Grading that keeps up with your classroom.</h1>
+          <p>Track assignments, attendance and progress in one place, and share reports with students and families.</p>
+          <span class="lp-cta">Start free trial</span>
         </div>
-        <div class="z-header-actions" aria-label="History tools">
-          <span id="history-upload-button"></span>
-          <span id="history-download-button"></span>
-          <span id="settings-button"></span>
-          <input id="history-upload" type="file" accept=".txt,text/plain" hidden aria-label="Upload watch history" />
+        <div class="lp-card">
+          <div class="lp-card-head"><span>Period 3 &middot; Biology</span><span>Fall term</span></div>
+          <div class="lp-row lp-row-h"><span>Student</span><span>Quiz</span><span>Lab</span><span>Avg</span></div>
+          <div class="lp-row"><span>Amara Okafor</span><span>92</span><span>88</span><b>A-</b></div>
+          <div class="lp-row"><span>Ben Hartley</span><span>81</span><span>85</span><b>B</b></div>
+          <div class="lp-row"><span>Chloe Martin</span><span>96</span><span>99</span><b>A</b></div>
+          <div class="lp-row"><span>Diego Reyes</span><span>74</span><span>79</span><b>C+</b></div>
+          <div class="lp-bar"><i></i></div>
         </div>
-      </div>
-    </header>
-    <div id="settings-backdrop" hidden></div>
-    <aside id="settings-drawer" aria-label="Settings" aria-modal="true" role="dialog" hidden>
-      <div class="drawer-heading"><h2>Settings</h2><button type="button" id="settings-close" aria-label="Close settings">×</button></div>
-      <div id="settings-content"></div>
-    </aside>
-    <main class="z-main" id="b-anime-view" aria-live="polite"></main>
-    <script type="module" src="./assets/app/main.js?v=20261129f"></script>
+      </main>
+    </div>
+
+
+    <div id="root"></div>
+    <div id="overlay-root"></div>
+
+    <script src="./scramjet/scramjet.js"></script>
+    <script src="./controller/controller.api.js"></script>
+    <script>
+    (function () {
+      var splash = document.getElementById("launch-screen");
+      if (!splash) return;
+      function dismiss() {
+        splash.classList.add("is-leaving");
+        splash.addEventListener("animationend", function () { splash.remove(); }, { once: true });
+        if (document.documentElement.classList.contains("no-motion")) splash.remove();
+      }
+      function dismissAfterMinimum() {
+        setTimeout(dismiss, Math.max(0, 2400 - performance.now()));
+      }
+      if (document.readyState === "complete") {
+        dismissAfterMinimum();
+      } else {
+        window.addEventListener("load", function () { dismissAfterMinimum(); });
+      }
+    })();
+    </script>
+    <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

@@ -1,0 +1,174 @@
+/* Design tokens: the current breeze language (legacy.html + assets/css/index.css).
+   Accent tokens (--accent, --on-accent) are not defined here: they come from
+   assets/css/colors/<id>.css and the custom-accent style block.
+   The React names (--ground, --raise, --r-ctl …) stay so components keep
+   working; where the legacy site has a name for the same thing, one of the two
+   aliases the other, so no value is written twice. */
+:root {
+  --font: "Lexend", system-ui, sans-serif;
+  /* The body text weight. Lexend reads heavy at 400, so its body sits
+     between Light and Regular (the variable font loads 300..700); applyFont
+     sets this per font (400 unless the font names its own). */
+  --font-weight: 350;
+  /* In rem, as the legacy sizes were, so the Interface size setting (the
+     root font size) scales the type. 1rem = 16px at Default. */
+  --fs-xs: .75rem;
+  --fs-sm: .8125rem;
+  --fs-md: .875rem;
+  --fs-lg: .9375rem;
+  --fs-xl: 1.375rem;
+  --fs-hero: 3.125rem;
+
+  /* Legacy radii: pills for controls, 16 for cards and tiles, 22 for panels. */
+  --r-pill: 999px;
+  --r-md: 16px;
+  --r-lg: 22px;
+  --r-key: var(--r-pill);
+  --r-ctl: var(--r-pill);
+  --r-card: var(--r-md);
+
+  /* The island floats bottom-centre; pages leave --island-space under
+     their content so nothing ends up beneath it. */
+  --island-h: 44px;
+  --island-bottom: 22px;
+  --island-space: 96px;
+
+  /* ---- motion ----
+     One language for the whole app: things arrive on a spring and leave
+     quickly without overshoot. Springs are sampled damped springs (~8% and
+     ~3% overshoot), with a cubic-bezier fallback where linear() is missing.
+     The same curves and durations live in src/ui/motion.ts for the Web
+     Animations (the island's indicator, the press squish, the page settle). */
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  --spring-bouncy: cubic-bezier(.34, 1.56, .64, 1);
+  --spring-soft: cubic-bezier(.34, 1.3, .64, 1);
+  /* Bouncy: things that pop (dialogs, the sheet, menus, switch thumbs). */
+  --d-spring: 560ms;
+  /* Soft: things that travel inside a frame (segmented thumb, hover lifts). */
+  --d-spring-soft: 440ms;
+  /* Fades that go with a spring, and every exit. */
+  --d-fade: 160ms;
+  --d-exit: 140ms;
+  --t-island: 200ms;
+  --t-panel: 280ms;
+  --t-fast: 130ms;
+
+  --elev-1: 0 1px 2px rgba(0, 0, 0, .16), 0 10px 28px -14px rgba(0, 0, 0, .45);
+  --elev-2: 0 14px 36px -10px rgba(0, 0, 0, .55);
+  --shadow-pop: var(--elev-2);
+}
+
+/* Dark is the base set, so a page without data-appearance still renders.
+   `.surface-dark` re-scopes it, so floating menus stay dark in light mode. */
+:root,
+:root[data-appearance="dark"],
+.surface-dark {
+  color-scheme: dark;
+  --bg: #000000;
+  --bg-1: #040404;
+  --bg-3: #080808;
+  --bg-4: #101010;
+  /* --raise-solid exists so the glass setting can re-derive --raise from
+     the opaque colour without referencing itself. */
+  --raise-solid: #070707;
+  --raise-2: #0e0e0e;
+  --text: #d4d4d4;
+  --text-bright: #ffffff;
+  --text-2: #a3a3a3;
+  --text-muted: #8a8a8a;
+  --line: rgba(255, 255, 255, .06);
+  --line-2: rgba(255, 255, 255, .08);
+  --grid-line: rgba(255, 255, 255, .018);
+  --scrim: rgba(0, 0, 0, .6);
+  --danger: #ff8a8a;
+  --island-hover: #141414;
+  --island-div: rgba(255, 255, 255, .1);
+  --shadow-island: 0 0 0 1px rgba(255, 255, 255, .07), 0 20px 50px -18px rgba(0, 0, 0, .95);
+  --shadow-sheet: 0 0 0 1px rgba(255, 255, 255, .07), 0 24px 60px -20px rgba(0, 0, 0, .95);
+}
+
+:root[data-appearance="light"] {
+  color-scheme: light;
+  --bg: #f4f4f4;
+  --bg-1: #ffffff;
+  --bg-3: #f0f0f0;
+  --bg-4: #e8e8e8;
+  --raise-solid: #ffffff;
+  --raise-2: #efefef;
+  --text: #262626;
+  --text-bright: #111111;
+  --text-2: #525252;
+  /* Legacy #737373 fell under 4.5:1 on the light ground (4.3) and on field
+     fills (3.9); #666 clears both (5.2 and 4.7). */
+  --text-muted: #666666;
+  --line: rgba(0, 0, 0, .06);
+  --line-2: rgba(0, 0, 0, .08);
+  --grid-line: rgba(0, 0, 0, .018);
+  --scrim: rgba(0, 0, 0, .35);
+  --danger: #c62828;
+  --island-hover: var(--bg-4);
+  --island-div: var(--line-2);
+  --shadow-island: 0 0 0 1px var(--line-2), 0 20px 50px -18px rgba(0, 0, 0, .25);
+  --shadow-sheet: 0 0 0 1px var(--line-2), 0 24px 60px -20px rgba(0, 0, 0, .25);
+}
+
+/* Aliases and derived tokens. They sit on the same elements as the sets
+   above, so they resolve against whichever appearance is in scope. */
+:root,
+.surface-dark {
+  --ground: var(--bg);
+  --raise: var(--raise-solid);
+  --card: var(--raise);
+  --card-hover: var(--raise-2);
+  --text-3: var(--text-muted);
+  --field: var(--bg-4);
+  --field-hover: color-mix(in srgb, var(--field), var(--text-bright) 8%);
+  --hover: color-mix(in srgb, var(--text-bright) 8%, transparent);
+  --press: color-mix(in srgb, var(--text-bright) 12%, transparent);
+  --accent-container: color-mix(in srgb, var(--accent) 16%, var(--bg-1));
+  /* The accent where it is the ink itself (links, pressed hearts) rather
+     than a fill. Dark mode uses it as is; light mode darkens it below. */
+  --accent-ink: var(--accent);
+  /* Behind the games sheet the page fades toward the ground. */
+  --island-dim: color-mix(in srgb, var(--ground) 75%, transparent);
+}
+
+/* A 16% tint vanishes against white, so light mode tints the selected state
+   harder (legacy assets/css/index.css). The dark scope above keeps its 16%. */
+:root[data-appearance="light"] {
+  --accent-container: color-mix(in srgb, var(--accent) 34%, var(--bg-1));
+  /* The light accents are pastels (ocean is 2.3:1 on white), so as ink they
+     are taken down to a darker shade of the same hue. */
+  --accent-ink: color-mix(in srgb, var(--accent) 55%, #000);
+}
+
+@supports (color: oklch(from red l c h)) {
+  /* Same hue and chroma, lightness capped at .5: at least 4.5:1 on white
+     for any accent, custom ones included. */
+  :root[data-appearance="light"] {
+    --accent-ink: oklch(from var(--accent) min(l, .5) c h);
+  }
+}
+
+.surface-dark {
+  color: var(--text);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring-bouncy: linear(0, 0.060, 0.202, 0.380, 0.561, 0.723, 0.856, 0.955, 1.023, 1.062, 1.081, 1.083, 1.075, 1.062, 1.047, 1.032, 1.019, 1.009, 1.002, 0.997, 0.994, 0.993, 0.993, 0.994, 0.995, 0.996, 0.998, 0.999, 0.999, 1.000, 1.000, 1.001, 1);
+    --spring-soft: linear(0, 0.057, 0.188, 0.349, 0.508, 0.651, 0.77, 0.862, 0.929, 0.975, 1.004, 1.02, 1.027, 1.028, 1.026, 1.022, 1.018, 1.013, 1.009, 1.006, 1.003, 1.002, 1.001, 1, 0.999, 0.999, 0.999, 0.999, 1);
+  }
+}
+
+/* Animations off (and reduced motion, in base.css): every spring and exit
+   collapses to nothing; fades shorten to 120ms of opacity at most. */
+html.no-motion {
+  --t-island: 0ms;
+  --d-spring: 0ms;
+  --d-spring-soft: 0ms;
+  --d-exit: 0ms;
+  --d-fade: 120ms;
+  --t-panel: 0ms;
+}

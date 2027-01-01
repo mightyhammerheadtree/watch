@@ -1,59 +1,93 @@
-# b-anime
+# breeze — static fork
 
-**b-anime** is a focused anime search and playback app. The interface is intentionally reduced to one responsive workspace: search, browse by anime genre, open a title, and watch.
+A static, backend-free fork of [copilotingit/breeze](https://github.com/copilotingit/breeze).
+There is **no hosted server**: `npm run build` emits plain files in `dist/`
+that any static host (GitHub Pages, Netlify, S3, a school file server…) can
+serve as-is.
 
-## Interface
-
-- The compact top bar provides **Search**, history **Upload/Download**, and a **Settings** drawer, following the Read-style shell.
-- Search results fill the main area; there are no home-feed, discovery, schedule, or cinema sections.
-- Settings expose automatic/direct/Pulsar/Wisp networking and the saved preferred playback server.
-- Anime detail pages present artwork and a clear logo when available, release year, airing status, display-only age rating, season count, synopsis, genres, episodes, related anime, and recommendations. Scores and episode totals are not shown.
-- Player preferences live beside the player: audio, server, autoplay, auto-next, auto-skip, ambient artwork, and history recording.
-- The UI uses m3svelte Material 3 controls and responsive CSS with regular browser-supported layout primitives.
-
-## Watch history transfer
-
-Progress is saved locally at minute precision; repeated player updates within the same minute do not write another history record. A history file is a small UTF-8 tab-separated text file:
-
-```text
-B-ANIME-HISTORY	1
-id	episode	minute	server
-21	1022	21	reanime
-```
-
-Each row represents the most recently watched episode for one anime. The server field is the provider ID (for example, `reanime`, `strmcx`, `animegg`, `mega`, or `zoro`). Uploading a file merges its entries into local history. Older `bee` and `kissa` values migrate to `reanime` and `mkissa`. When that show is resumed, b-anime opens the saved episode at the saved minute and selects its saved provider.
-
-## Playback sources and networking
-
-The server picker now includes Reanime, StreamCX, AniPM Beta, AniPM, Aniyan, AnimeGG, PirateX, Shiro/Roo, AniKoto, TryEmbed, MKissa, MegaPlay, and Zoro. The Animetsu API resolvers use AniList IDs; API stream URLs are wrapped with the provided `/proxy` endpoint and Animetsu referrer/origin parameters. Shiro, TryEmbed, MegaPlay, and Zoro use their listed API or embed formats. Upstream availability and response formats can change; successful source resolution is not guaranteed.
-
-The supplied notes only gave FlixCloud's home page and an incomplete ADP `/e/...` path, so those two are not exposed as episode servers rather than opening a non-player page or guessing an ID format. Automatic network requests try browser-direct, then WISP, then WISP carried over Pulsar, and finally Pulsar directly. Direct-first requests depend on the target's CORS policy; the network layer reports attempted routes when all options fail.
+- Everything the hosted build got from its Bun server — manga, movies, music,
+  accounts, error reporting — is answered **in the browser**
+  (`src/lib/static-api.ts`, routed by `assets/js/b.config.js`).
+- Upstream requests ride the **static network chain**
+  (`src/lib/static-net.ts`): direct → public **Wisp** relays → Wisp over
+  **Pulsar** → Pulsar. Settings → Proxy → Network picks the mode (`auto`
+  probes Wisp and falls back to Pulsar), and the browser proxy engine uses
+  the same chain (`src/pages/browser/static-transport.ts`).
+- The previous app that lived in this repository is preserved under
+  [`old source/`](old%20source/) — it's where the Pulsar tunnel, the Wisp
+  carrier and the patched libcurl came from.
 
 ## Run it
 
-Serve the repository with any static web server that falls back to `index.html` for SPA routes:
-
 ```sh
-python3 -m http.server 3000
+npm install
+npm run dev        # vite dev server on :5173 (the in-browser API answers /api)
+npm run build      # production build → dist/ (posts obfuscated + nonce-renamed, like upstream)
+npm run preview    # serve dist/ locally
+npm test           # typecheck is separate: npm run typecheck
+npm run check      # typecheck + unit + node tests
 ```
 
-There is no build step. Anime catalogue and metadata requests use the same automatic direct → WISP → WISP-over-Pulsar → Pulsar fallback chain. Failed poster/image requests also retry through the configured network backends. Relay availability, CORS policy, and upstream provider behavior can still prevent a request from succeeding.
+Serve `dist/` over HTTPS (service workers need it, except on `localhost`).
+The `deploy-pages.yml` workflow builds and publishes to GitHub Pages.
 
-Hls.js playlist, segment, and key requests use the app's direct/WISP/WISP-over-Pulsar/Pulsar fallback chain where MSE is supported. Proxied MP4s are attempted through that layer with a 180 MiB memory cap; if the relay fails or the file is larger, playback falls back to the browser's progressive/range media loader against the Animetsu proxy so startup and seeking are not blocked by downloading the whole file. Native HLS on browsers without MSE and third-party player iframes still make their own browser requests; parent-page tunnels do not automatically proxy those requests. Third-party player iframes are intentionally unsandboxed to avoid breaking provider playback; use the external-player link if the source refuses to frame. This trades isolation for compatibility, so only use trusted provider URLs.
+## Settings worth knowing
 
-Run the focused networking and stream parsing checks with `node --test tests/*.test.mjs`. They cover direct-first route order (including WISP-over-Pulsar), proxy-wrapped HLS detection, MIME metadata, embed recognition, and guarding binary HLS segments advertised as `text/plain`.
+Settings → Proxy:
 
-## Code map
+- **Network** — `auto` (direct, then Wisp, then Wisp-over-Pulsar, then
+  Pulsar), `wisp`, `wisp-pulsar`, or `pulsar` only.
+- **Wisp server** — blank uses the built-in public pool
+  (`wss://anura.pro/`, `wss://truffled.lol/wisp/`, and the `mathematics.*`
+  relays from upstream's `backends.json`). **Transport** picks Epoxy/libcurl
+  for plain Wisp.
+- **Pulsar server** — blank uses the public server `216.250.119.217:4393`;
+  enter `host` or `host:port` for your own. Pulsar carries the browser proxy
+  and the data APIs over a WebRTC tunnel with no websocket relay in between.
+- **TMDB API key** — Movies needs *your* TMDB v3 key (the hosted build kept
+  one server-side; a static page can't). Get one free at
+  https://www.themoviedb.org/settings/api and paste it here. Without it the
+  catalogue still browses, but stream lookups can't identify titles.
 
-| File | Responsibility |
-|---|---|
-| `assets/app/main.js` | Search header, history import/export, route dispatch |
-| `assets/app/pages.js` | Search, anime detail, and watch pages |
-| `assets/app/engine.js` | Anime catalogue, metadata, logos, episodes, and stream resolution |
-| `assets/app/net.js` | Direct/WISP/WISP-over-Pulsar/Pulsar request fallback, image transport, and settings |
-| `assets/app/pulsar.js` | WebRTC DataChannel client for Pulsar transport |
-| `assets/app/vendor/` | Bundled libcurl.js module and WASM used by tunnel transports |
-| `assets/app/player.js` | Native playback and unsandboxed provider embeds, minute-based progress updates |
-| `assets/app/state.js` | Network/playback preferences, display-only ratings, local watch history |
-| `assets/app/ui.js` | m3svelte mounts, cards, dialogs, and notifications |
-| `assets/app/styles.css` | Material 3 theme, responsive workspace, detail and player styles |
+Switching network settings reloads the page to apply — the proxy transport
+is built once per page load, same as upstream's Wisp server setting.
+
+## What's different from upstream breeze
+
+| Hosted upstream | This static fork |
+| --- | --- |
+| Bun `server.ts` (+ Docker movies service) for `/api/*` | In-browser API (`src/lib/static-api.ts`) over Wisp/Pulsar |
+| Same-origin `/wind/` Wisp, or a backend pool in `backends.json` | Public Wisp pool in `assets/js/b.config.js` / `DEFAULT_WISP_SERVERS`, Pulsar fallback |
+| SQLite accounts, cross-device saves | Device-local accounts + saves in `localStorage` (`breeze_static_*`) |
+| Chat + LiveKit voice gateway | Removed — the chat page explains why |
+| Roblox `/blox/` engine host page | Plugin off statically; play on roblox.com in a tab instead |
+| Local games from `vendor/games` (not in this repo) | Webports (wasm.rip) through the proxy; local entries have no files to serve |
+| Stream scraping in a locked-down Docker service (`x8rr/movies`) | The fetch-only extractors ported in-browser (`src/lib/movies-providers/`); VM-sandbox extractors (CineSrc, VidFast, Hexa, VidLink, XPass) are skipped |
+| `TMDB_API_KEY`, `LIVEKIT_*`, … server env | Settings fields only; nothing secret lives in the build |
+
+Movie playback goes through the in-browser `/api/movies/proxy` (HLS playlist
+rewriting, subtitle gunzip/re-decode, range requests), exactly like the
+hosted route — but every byte is fetched through the Wisp/Pulsar chain
+instead of a server.
+
+## Layout
+
+- `src/lib/static-net.ts` — the fetch chain + libcurl/Pulsar configuration
+- `src/lib/pulsar.ts`, `src/lib/wisp-carrier.ts` — Pulsar tunnel + the
+  EventTarget websocket libcurl's Wisp stack rides over it
+- `src/lib/static-server/` — upstream's manga/music route modules, verbatim,
+  fed an injected fetch so shapes match the hosted build
+- `src/lib/movies-providers/` — ported stream extractors + TMDB client
+- `src/lib/static-api.ts` — routing, movies, device-local accounts, media rewriting
+- `src/pages/browser/static-transport.ts` — Scramjet transport selection (Wisp / Wisp-over-Pulsar / Pulsar)
+- `assets/vendor/libcurl-transport.mjs` — patched with a Wisp websocket
+  factory hook (`setWebSocketFactory`) + `libcurl` export; the patch is
+  marked "Static-build patch" in the file
+- `docs/UPSTREAM-README.md` — upstream's README, kept for reference
+
+## Credit
+
+Breeze itself is by its upstream authors (see `docs/UPSTREAM-README.md` and
+`docs/superpowers/`). Stream providers come from `x8rr/movies` /
+`movie-web-rip` provider code, ported here. This fork is not affiliated with
+either.

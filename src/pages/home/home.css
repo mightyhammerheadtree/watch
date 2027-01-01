@@ -1,0 +1,417 @@
+/* Home: the legacy home (assets/css/index.css .homecontent) unchanged in
+   proportion, with the widget row under it. The background grid is the
+   shell's (Shell.css), not drawn here. */
+
+.home {
+  --line-results: rgba(255, 255, 255, .05);
+  --result-active: #121212;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(56px, 25.5vh, 230px) 20px 48px;
+}
+
+.home-title {
+  margin: 0 0 20px;
+  color: var(--text-bright);
+  font-size: clamp(36px, 5vw, var(--fs-hero));
+  font-weight: 700;
+  letter-spacing: -.04em;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.home-title-word {
+  position: relative;
+  display: inline-block;
+}
+
+/* Christmas mode: the hat sits on the "b", tipped back over its left edge. */
+.home-title-hat {
+  position: absolute;
+  top: .04em;
+  left: -.22em;
+  width: .62em;
+  height: auto;
+  transform: scaleX(-1) rotate(18deg);
+  pointer-events: none;
+}
+
+.home-search {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 500px;
+  max-width: 100%;
+  min-height: 52px;
+  padding: 8px 12px 8px 20px;
+  border-radius: var(--r-pill);
+  background: var(--card);
+  box-shadow: var(--elev-1);
+  transition: background-color 100ms ease;
+}
+
+.home-search:focus-within {
+  background: var(--card-hover);
+}
+
+.home-search-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--text-muted);
+  transition: color var(--t-fast) var(--ease);
+}
+
+.home-search:focus-within .home-search-icon {
+  color: var(--text-bright);
+}
+
+.home-search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-bright);
+  caret-color: var(--accent);
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+/* The pill shows focus (:focus-within above, as on the legacy site), so the
+   input draws no ring of its own. Needs the extra specificity to beat the
+   global :focus-visible outline in base.css. */
+.home-search-input:focus,
+.home-search-input:focus-visible {
+  outline: none;
+}
+
+.home-search-input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.home-search-input::-webkit-search-cancel-button {
+  display: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.home-shortcuts {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.home-shortcut {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 72px;
+  height: 80px;
+  padding: 12px 4px 10px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  text-decoration: none;
+}
+
+.home-shortcut-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: contain;
+  transition: transform var(--d-spring) var(--spring-bouncy);
+}
+
+.home-shortcut-label {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11.2px;
+  line-height: 1.1;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 150ms var(--ease);
+}
+
+.home-shortcut:hover .home-shortcut-icon,
+.home-shortcut:focus-visible .home-shortcut-icon {
+  transform: scale(1.06);
+}
+
+.home-shortcut:hover .home-shortcut-label,
+.home-shortcut:focus-visible .home-shortcut-label {
+  color: var(--text-bright);
+}
+
+/* ---- one search: the results card under the pill (design-refs/v6/v6-search.png) ---- */
+
+.home-results {
+  width: 500px;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border-radius: var(--r-lg);
+  background: var(--raise-solid);
+  box-shadow: 0 0 0 1px var(--line-results), 0 18px 40px -16px rgba(0, 0, 0, .9);
+  text-align: left;
+  animation: results-in var(--d-spring-soft) var(--spring-soft) both;
+}
+
+/* The card drops in on a soft spring as typing starts. */
+@keyframes results-in {
+  from { opacity: 0; transform: translateY(-6px); }
+}
+
+.home-results-group {
+  padding: 8px 12px 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.home-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  color: var(--text);
+  font-size: var(--fs-md);
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.home-result.is-active {
+  background: var(--result-active);
+  color: var(--text-bright);
+}
+
+.home-result-thumb {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.home-result-thumb.is-glyph {
+  display: grid;
+  place-items: center;
+  background: var(--bg-4);
+  color: var(--text-muted);
+}
+
+.home-result-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-result-title mark {
+  background: none;
+  color: var(--text-bright);
+  font-weight: 600;
+}
+
+.home-result-kind {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.home-result.is-active .home-result-kind {
+  color: var(--text);
+}
+
+/* ---- widgets: the same card and pill parts ---- */
+
+.home-widgets {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 56px;
+}
+
+.widget {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 170px;
+  height: 96px;
+  padding: 16px 20px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  text-align: left;
+}
+
+.widget-label {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.widget-time {
+  margin-top: auto;
+  color: var(--text-bright);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -.03em;
+  line-height: 1.45;
+}
+
+.widget-recent {
+  min-width: 230px;
+  max-width: 300px;
+}
+
+.widget-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin-top: auto;
+}
+
+.widget-row img,
+.widget-cover-empty {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--bg-4);
+  object-fit: cover;
+}
+
+.widget-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.widget-title {
+  overflow: hidden;
+  color: var(--text-bright);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.widget-meta {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* As wide as the reference card; a long release title ends in an ellipsis. */
+.widget-news {
+  min-width: 200px;
+  max-width: 200px;
+}
+
+.widget-pill {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: auto;
+  padding: 6px 12px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--bg-4);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-appearance="light"] .home {
+  --line-results: var(--line);
+  --result-active: var(--bg-3);
+}
+
+/* The legacy phone sizes: no search key, tighter tiles. */
+@media (max-width: 540px) {
+  .home {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .home-search {
+    min-height: 48px;
+    padding-left: 16px;
+  }
+
+  .home-search .keycap {
+    display: none;
+  }
+
+  .home-shortcuts {
+    gap: 4px;
+  }
+
+  .home-shortcut {
+    width: 56px;
+    gap: 8px;
+    padding: 11px 4px 9px;
+  }
+
+  .home-shortcut-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .home-shortcut-label {
+    font-size: 9.6px;
+  }
+
+  .home-widgets {
+    flex-direction: column;
+    width: 100%;
+    max-width: 500px;
+    margin-top: 32px;
+  }
+
+  .widget,
+  .widget-recent,
+  .widget-news {
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+html.no-motion .home-results {
+  animation: none;
+}
+
+html.no-motion .home-shortcut-icon {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-results {
+    animation: none;
+  }
+
+  .home-search,
+  .home-search-icon,
+  .home-shortcut,
+  .home-shortcut-icon {
+    transition: none;
+  }
+}

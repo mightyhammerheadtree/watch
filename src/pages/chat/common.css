@@ -1,0 +1,54 @@
+/* Shared by every part of the chat (common.tsx). */
+
+.chat-avatar {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+.chat-avatar > img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.chat-avatar.is-speaking {
+  box-shadow: 0 0 0 2px var(--chat-online), 0 0 0 4px color-mix(in srgb, var(--chat-online) 35%, transparent);
+}
+
+/* The presence dot, cut out of whatever surface the avatar sits on (--chat-cutout). */
+.chat-status {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 26%;
+  height: 26%;
+  min-width: 7px;
+  min-height: 7px;
+  max-width: 14px;
+  max-height: 14px;
+  border: 2px solid var(--chat-cutout, var(--raise));
+  border-radius: 50%;
+  background: var(--chat-offline);
+  box-sizing: content-box;
+}
+
+.chat-status.is-online { background: var(--chat-online); }
+.chat-status.is-idle { background: var(--chat-idle); }
+.chat-status.is-dnd { background: var(--chat-dnd); }
+
+:root {
+  --chat-online: #23a55a;
+  --chat-idle: #f0b232;
+  --chat-dnd: #f23f43;
+  --chat-offline: #80848e;
+  --chat-mention: #f0b232;
+}

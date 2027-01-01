@@ -1,0 +1,88 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font-family: var(--font);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Only the body takes the text size: the root keeps the browser's 16px (or
+   the Interface size percentage), which every rem token is measured from. */
+body {
+  font-size: var(--fs-md);
+  font-weight: var(--font-weight);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
+  color: inherit;
+}
+
+/* Keyboard focus only: a mouse click never draws a ring. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Glass setting: the island, dialogs, menus and the home's pill, tiles and
+   widgets turn translucent over a custom background, and frost what is
+   behind them. Only surfaces that opt in with .glass-surface blur (opaque
+   ones would pay for a blur nobody sees); the browser frosts its own panels
+   (browser.css). */
+/* The second selector out-ranks tokens.css's :root[data-appearance="dark"]
+   (0,2,0), which b.appearance.js always sets; plain html.glass would lose. */
+html.glass,
+:root.glass[data-appearance] {
+  --raise: color-mix(in srgb, var(--raise-solid) 70%, transparent);
+}
+
+html.glass .glass-surface {
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+
+/* Same as html.no-motion; component styles collapse their own animations. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-island: 0ms;
+    --d-spring: 0ms;
+    --d-spring-soft: 0ms;
+    --d-exit: 0ms;
+    --d-fade: 120ms;
+    --t-panel: 0ms;
+  }
+}

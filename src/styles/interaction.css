@@ -1,0 +1,106 @@
+/* The app's interaction layer, a light take on M3: state layers, the press
+   ripple and focus rings. Nothing here takes room or moves layout: layers are
+   absolutely placed overlays, clipped to the element's own shape.
+
+   .sl        a state layer: the element's ink (currentColor) laid over its
+              own fill, 8% hovered and 12% pressed. On an accent fill the ink
+              is the on-accent colour, so the layer darkens a white pill and
+              lightens a dark one. Pressing also spreads a ripple
+              (src/ui/press.ts) from the pointer.
+   .sl-press  the same for things with their own hover highlight (menu
+              options, result rows): pressed layer and ripple, no hover layer.
+   .squish    gives a little on press and springs back (src/ui/press.ts).
+   --sl-ink   overrides the ink, e.g. white over a cover image.
+   --squish   overrides the press scale (0.96 by default). */
+
+/* Zero specificity, so an element its own CSS places absolutely or fixed
+   stays that way; anything else becomes the layer's containing block. */
+:where(.sl, .sl-press) {
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sl::after,
+.sl-press::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--sl-ink, currentColor);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .sl:hover::after {
+    opacity: .08;
+  }
+}
+
+.sl:focus-visible::after {
+  opacity: .1;
+}
+
+.sl:active::after,
+.sl-press:active::after {
+  opacity: .12;
+}
+
+.sl:disabled::after,
+.sl-press:disabled::after,
+.sl[aria-disabled="true"]::after {
+  opacity: 0;
+}
+
+.squish {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The ripple: a wave of the ink, inside a clip that takes the host's shape.
+   press.ts adds it on pointerdown and removes it once it has faded. */
+.ripple {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.ripple-wave {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--sl-ink, currentColor);
+  opacity: 0;
+  transform: scale(0);
+}
+
+/* Focus: one ring everywhere, the accent at 2px with a 2px gap (base.css).
+   On an accent fill the accent ring would vanish, so it is drawn in the
+   bright ink instead. */
+.sl.is-active:focus-visible,
+.sl[aria-current="page"]:focus-visible,
+.sl[aria-selected="true"]:focus-visible,
+.btn-primary:focus-visible {
+  outline-color: var(--text-bright);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl::after,
+  .sl-press::after {
+    transition: none;
+  }
+
+  .ripple {
+    display: none;
+  }
+}
+
+html.no-motion .sl::after,
+html.no-motion .sl-press::after {
+  transition: none;
+}
+
+html.no-motion .ripple {
+  display: none;
+}

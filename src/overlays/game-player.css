@@ -1,0 +1,138 @@
+/* A game is always played on black, in either theme, so the player carries
+   .surface-dark: the dark tokens and the dark accent. The bar is the legacy
+   nav in miniature: round card buttons and a bright title, no hairlines. */
+.game-player {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  color: var(--text);
+  /* Springs in on the soft spring (a full-window overshoot would be too
+     much), and leaves quickly without one. */
+  animation:
+    ui-overlay-in var(--d-spring-soft) var(--spring-soft) both,
+    ui-fade var(--d-fade) var(--ease) both;
+}
+
+.game-player.is-closing {
+  pointer-events: none;
+  animation: ui-overlay-out var(--d-exit) var(--ease-exit) both;
+}
+
+.game-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 8px 0 18px;
+}
+
+/* The music player (MiniPlayer), set apart from the game's buttons. */
+.game-bar-music {
+  margin-right: 6px;
+}
+
+.game-bar-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-bright);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: -.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-bar .icon-btn {
+  width: 40px;
+  height: 40px;
+  background: var(--card);
+  color: var(--text);
+  /* The legacy hover scale, now on the spring. */
+  transition: color var(--t-fast) var(--ease), transform var(--d-spring) var(--spring-bouncy);
+}
+
+.game-bar .icon-btn:hover:not(:disabled),
+.game-bar .icon-btn:focus-visible {
+  color: var(--text-bright);
+}
+
+.game-bar .icon-btn:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+
+.game-bar-heart.btn-plain[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--accent-ink);
+}
+
+.game-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #000;
+}
+
+/* A proxied game: its iframe is created by the engine inside the host, with
+   the loading or error line laid over it until it is up. */
+.game-proxy {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #000;
+}
+
+.game-proxy-host,
+.game-proxy-host .game-frame {
+  width: 100%;
+  height: 100%;
+}
+
+.game-proxy-host .game-frame {
+  display: block;
+}
+
+.game-pending {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  text-align: center;
+}
+
+.game-pending p {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-bar .icon-btn,
+  .game-bar .icon-btn:hover:not(:disabled) {
+    transform: none;
+    transition: none;
+  }
+
+  .game-player {
+    animation: ui-fade var(--d-fade) var(--ease) both;
+  }
+}
+
+html.no-motion .game-bar .icon-btn,
+html.no-motion .game-bar .icon-btn:hover:not(:disabled) {
+  transform: none;
+}
+
+html.no-motion .game-player {
+  animation: ui-fade var(--d-fade) var(--ease) both;
+}

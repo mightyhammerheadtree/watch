@@ -1,0 +1,685 @@
+/* The browser: the legacy browser chrome (assets/css/browser.css) unchanged in
+   layout: a page that fills the window (the island steps aside for it).
+
+   The toolbar sits straight on the window background. The tab rail is a dark
+   pill-tabbed panel (it carries .surface-dark, so it stays dark in light mode)
+   and the page is the one raised panel. Depth comes from fill and shadow, not
+   borders. Focus shows as an inset ring on the control, not an outline. */
+
+.browser {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.browser[hidden] {
+  display: none;
+}
+
+/* ---- toolbar ---- */
+
+.browser-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 8px;
+}
+
+/* Both clusters grow equally so the address pill holds the centre; min-width
+   stops them collapsing under their buttons at narrow widths. */
+.browser-nav,
+.browser-actions {
+  display: flex;
+  flex: 1 1 0;
+  min-width: max-content;
+  align-items: center;
+  gap: 2px;
+}
+
+.browser-actions {
+  justify-content: flex-end;
+}
+
+/* The music player (MiniPlayer), set apart from the toolbar buttons. */
+.browser-mini {
+  margin-right: 8px;
+}
+
+/* The toolbar's small buttons: 32px with 16px icons. */
+.browser-mini .mini-np-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.browser-mini .mini-np-btn .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Sets the tab bar toggle slightly apart from the history controls. */
+.browser-nav .browser-collapse {
+  margin-right: 8px;
+}
+
+.browser-btn.btn {
+  position: relative;
+  font-size: 16px;
+}
+
+.browser-btn.btn:focus-visible {
+  outline: 0;
+  color: var(--text-bright);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-bright) 40%, transparent);
+}
+
+.browser-btn.btn:disabled {
+  opacity: .35;
+}
+
+.browser-omnibox {
+  display: flex;
+  width: 100%;
+  max-width: 576px;
+  min-width: 0;
+}
+
+.browser-omnibox .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.browser-omnibox .field-icon {
+  left: 16px;
+  width: 14.4px;
+  height: 14.4px;
+}
+
+.browser-omnibox .field-input {
+  padding-right: 16px;
+}
+
+.browser-spinner {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin: 0 16px 0 -8px;
+  border: 2px solid color-mix(in srgb, var(--text-bright) 27%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: browser-spin 700ms linear infinite;
+}
+
+@keyframes browser-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* The bookmark toggle at the end of the address pill. */
+.browser-star {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-muted);
+  transition: color var(--t-fast) var(--ease);
+}
+
+.browser-star:hover {
+  color: var(--text-bright);
+}
+
+.browser-star.is-saved {
+  color: var(--accent-ink);
+}
+
+.browser-spinner + .browser-star {
+  margin-left: -10px;
+}
+
+/* ---- bookmarks: a grid of favicons above the new tab button ---- */
+
+.browser-bookmarks {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 40%;
+  margin-bottom: 8px;
+  /* Room for the remove badges that sit over the tiles' corners. */
+  padding: 4px 4px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.browser-bookmarks::-webkit-scrollbar {
+  display: none;
+}
+
+.browser-bookmark {
+  position: relative;
+}
+
+.browser-bookmark-open {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.browser-bookmark-open img {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+
+.browser-bookmark-letter {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.browser-bookmark-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Removing: a small badge on the corner, shown on hover or focus. */
+.browser-bookmark-remove {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--bg-4);
+  color: var(--text-2);
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.browser-bookmark:hover .browser-bookmark-remove,
+.browser-bookmark:focus-within .browser-bookmark-remove {
+  opacity: 1;
+}
+
+.browser-bookmark-remove:hover {
+  color: var(--text-bright);
+}
+
+@media (hover: none) {
+  .browser-bookmark-remove {
+    opacity: 1;
+  }
+}
+
+/* Collapsed (and on phones): one column of 36px tiles. */
+.browser-sidebar.is-collapsed .browser-bookmarks {
+  grid-template-columns: 36px;
+  justify-content: center;
+}
+
+/* ---- body ---- */
+
+.browser-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+  padding: 0 8px 8px;
+}
+
+.browser-sidebar {
+  display: flex;
+  width: 200px;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: var(--r-lg);
+  background: var(--bg-1);
+  transition: width 160ms var(--ease);
+}
+
+/* Collapsed, the rail is exactly one pill button wide (36px + 8px padding on
+   each side), so it hugs its icons instead of leaving a gutter. */
+.browser-sidebar.is-collapsed {
+  width: 52px;
+}
+
+.browser-newtab {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  margin-bottom: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--hover);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.browser-newtab .icon {
+  flex: 0 0 auto;
+  font-size: 16px;
+}
+
+.browser-newtab:hover,
+.browser-newtab:focus-visible {
+  color: var(--text-bright);
+  outline: 0;
+}
+
+.browser-newtab:focus-visible {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-bright) 40%, transparent);
+}
+
+/* Collapsed, every row shrinks to a centred circle around its icon. */
+.browser-sidebar.is-collapsed .browser-newtab,
+.browser-sidebar.is-collapsed .browser-tab {
+  width: 36px;
+  height: 36px;
+  justify-content: center;
+  padding: 0;
+  margin-inline: auto;
+}
+
+.browser-sidebar.is-collapsed .browser-newtab-label,
+.browser-sidebar.is-collapsed .browser-tab-label,
+.browser-sidebar.is-collapsed .browser-tab-close {
+  display: none;
+}
+
+.browser-tabs {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.browser-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.browser-tab {
+  display: flex;
+  height: 36px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--r-pill);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: default;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+  /* Only a tab's first render animates: rows are keyed, so this is the
+     mount. It slides in on the soft spring. */
+  animation:
+    browser-tab-in var(--d-spring-soft) var(--spring-soft) both,
+    browser-tab-fade var(--d-fade) var(--ease) both;
+}
+
+@keyframes browser-tab-in {
+  from { transform: translateX(-8px); }
+}
+
+@keyframes browser-tab-fade {
+  from { opacity: 0; }
+}
+
+.browser-tab:hover {
+  color: var(--text-bright);
+}
+
+.browser-tab:focus-visible {
+  outline: 0;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-bright) 40%, transparent);
+}
+
+/* The active tab is the one accent-filled pill in the rail. */
+.browser-tab.is-active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.browser-tab-icon {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  place-items: center;
+  font-size: var(--fs-md);
+}
+
+.browser-tab-icon img {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+.browser-tab-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.browser-tab-close {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: inherit;
+  font-size: var(--fs-sm);
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+
+.browser-tab:hover .browser-tab-close,
+.browser-tab:focus-within .browser-tab-close,
+.browser-tab.is-active .browser-tab-close {
+  opacity: .7;
+}
+
+.browser-tab-close:hover,
+.browser-tab-close:focus-visible {
+  opacity: 1;
+  outline: 0;
+}
+
+/* ---- frames ---- */
+
+.browser-frames {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--r-lg);
+  background: var(--bg-1);
+  box-shadow: var(--elev-1);
+  overflow: hidden;
+}
+
+.browser-pane {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+.browser-pane[hidden] {
+  display: none;
+}
+
+.browser-frame-host {
+  width: 100%;
+  height: 100%;
+}
+
+.browser-iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+/* ---- extensions ---- */
+
+.browser-extensions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 4px;
+}
+
+.browser-ext {
+  font-weight: 600;
+}
+
+.browser-ext img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.browser-ext.is-open {
+  background: var(--press);
+}
+
+.browser-ext-badge {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 9.6px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+/* The popup is the extension's own page in a frame, hung under its button. */
+.browser-popup {
+  position: absolute;
+  top: 48px;
+  right: 8px;
+  z-index: 5;
+  width: 320px;
+  height: 120px;
+  max-width: calc(100vw - 16px);
+  border-radius: var(--r-md);
+  background: var(--bg-1);
+  box-shadow: var(--elev-2);
+  overflow: hidden;
+  /* Pops out of the extension's button, at the toolbar's right end; it
+     replays each time the popup is shown (hidden → shown restarts it). */
+  transform-origin: 90% 0;
+  animation:
+    ui-pop var(--d-spring) var(--spring-bouncy) both,
+    ui-fade var(--d-fade) var(--ease) both;
+}
+
+.browser-popup[hidden] {
+  display: none;
+}
+
+/* Covers the page while a popup is open: clicks inside a proxied iframe never
+   reach this document, so the shield is what notices them. */
+.browser-popup-shield {
+  position: absolute;
+  inset: 48px 0 0;
+  z-index: 4;
+}
+
+.browser-popup-shield[hidden] {
+  display: none;
+}
+
+.browser-popup-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* ---- error ---- */
+
+.browser-error {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 20px;
+  border-radius: var(--r-pill);
+  background: rgba(24, 24, 24, .8);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--elev-2);
+  transform: translateX(-50%);
+  /* Rises in on the spring; `translate` leaves the centring transform be. */
+  animation:
+    browser-error-in var(--d-spring) var(--spring-bouncy) both,
+    browser-tab-fade var(--d-fade) var(--ease) both;
+}
+
+@keyframes browser-error-in {
+  from { translate: 0 16px; }
+}
+
+.browser-error-text {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.browser-retry {
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+}
+
+.browser-retry:focus-visible {
+  outline: 2px solid var(--text-bright);
+  outline-offset: 2px;
+}
+
+/* ---- glass ---- */
+
+/* With Glass on, the browser's chrome follows the rest of the app: the page
+   ground goes, so the background shows round the panels, and the tab list
+   and the page frame are frosted panels like the settings dialog. Controls
+   on them take the glass tints. A proxied page keeps its own (opaque)
+   content inside its frame; the internal new tab page is see-through. */
+html.glass .browser {
+  --field: color-mix(in srgb, var(--text-bright) 7%, transparent);
+  --field-hover: color-mix(in srgb, var(--text-bright) 13%, transparent);
+  background: transparent;
+  /* Own stacking context, so the ground layer below can sit behind the panels. */
+  isolation: isolate;
+}
+
+/* One frosted ground under everything. The toolbar sits straight on it, as it
+   sits on the window ground without Glass, and the tab list and the page
+   frame are raised panels with a lighter tint over it. Blur lives only here:
+   a layer of its own beneath the panels, not a blur on .browser, so a proxied
+   page repainting above it costs nothing, and the panels (blurring an already
+   blurred ground) show no seams, gaps or doubled frosting. */
+html.glass .browser::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+  pointer-events: none;
+}
+
+html.glass .browser-sidebar,
+html.glass .browser-frames {
+  background: color-mix(in srgb, var(--bg-1) 45%, transparent);
+}
+
+html.glass .browser-omnibox .field {
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+
+@media (max-width: 640px) {
+  .browser-sidebar {
+    width: 52px;
+  }
+
+  .browser-bookmarks {
+    grid-template-columns: 36px;
+    justify-content: center;
+  }
+
+  .browser-newtab-label,
+  .browser-tab-label,
+  .browser-tab-close {
+    display: none;
+  }
+
+  .browser-newtab,
+  .browser-tab {
+    width: 36px;
+    height: 36px;
+    justify-content: center;
+    padding: 0;
+    margin-inline: auto;
+  }
+
+  /* The toggle cannot do anything useful at this width. */
+  .browser-collapse.btn {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-tab,
+  .browser-sidebar,
+  .browser-popup,
+  .browser-error {
+    animation: none;
+    transition: none;
+  }
+}
+
+html.no-motion .browser-tab,
+html.no-motion .browser-sidebar,
+html.no-motion .browser-popup,
+html.no-motion .browser-error {
+  animation: none;
+  transition: none;
+}
+
+.warning-text {
+  color: goldenrod;
+}

@@ -1,0 +1,524 @@
+/* The island nav and its games sheet, as in the approved v6 renders
+   (design-refs/v6/nav-a.png, nav-a-sheet.png; nav-a*.html hold the CSS). */
+
+.island {
+  position: fixed;
+  left: 50%;
+  bottom: var(--island-bottom);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--island-h);
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--raise);
+  box-shadow: var(--shadow-island);
+  transform: translateX(-50%);
+}
+
+.island-item {
+  --layer: var(--text-bright);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  min-width: 36px;
+  /* 8 + a 20px icon + 8: the item stays a 36px circle. */
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--t-island) var(--ease),
+    color var(--t-island) var(--ease),
+    padding var(--d-spring) var(--spring-bouncy),
+    transform var(--d-spring) var(--spring-bouncy);
+}
+
+.island-item > .icon,
+.island-logo-mark,
+.island-icon,
+.island-label {
+  position: relative;
+  z-index: 2;
+}
+
+.island-item .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.island-icon {
+  display: flex;
+}
+
+/* The label is always in the DOM (it names the item); collapsed, it takes
+   no room. It opens to its measured width (--label-w), so the spring can
+   carry it a little past and settle. */
+.island-label {
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    width var(--d-spring) var(--spring-bouncy),
+    margin var(--d-spring) var(--spring-bouncy),
+    opacity var(--d-spring-soft) var(--spring-soft);
+}
+
+.island-logo img {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.island-logo-mark {
+  display: block;
+}
+
+/* Christmas mode's hat, perched on the logo's top right and tipped over. */
+.island-logo-hat {
+  position: absolute;
+  top: -8px;
+  right: -5px;
+  width: 17px;
+  height: auto;
+  transform: rotate(16deg);
+  pointer-events: none;
+}
+
+/* On the white (accent) pill the beige scroll needs an edge to read. */
+.island-logo.is-active img {
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, .55));
+}
+
+/* Hover or keyboard focus: that item alone widens into icon + label. */
+.island-item.is-expanded {
+  padding: 0 10px 0 12px;
+  background: var(--island-hover);
+  color: var(--text-bright);
+}
+
+.island-item.is-expanded .island-label {
+  width: var(--label-w, auto);
+  margin-left: 4px;
+  opacity: 1;
+}
+
+.island-item.is-discord {
+  color: #5865f2;
+}
+
+.island-item.is-discord .island-label {
+  color: var(--text-bright);
+}
+
+/* The current section is the white pill (the accent) with dark ink: one
+   indicator that slides from item to item (Island.tsx animates the move). */
+.island-item.is-active {
+  --layer: var(--on-accent);
+  color: var(--on-accent);
+}
+
+.island-indicator {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+/* Press: a 12% state layer inside the item's own shape (dark ink on the
+   white pill), and the item gives a little and springs back on release. */
+.island-item::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: var(--layer);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+.island-item:active::before {
+  opacity: .12;
+}
+
+.island-item:active {
+  transform: scale(.92);
+  transition-duration: var(--t-island), var(--t-island), var(--d-spring), 90ms;
+  transition-timing-function: var(--ease), var(--ease), var(--spring-bouncy), ease-out;
+}
+
+.island-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.island-item.is-active:focus-visible {
+  outline-color: var(--text-bright);
+}
+
+.island-div {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--island-div);
+}
+
+.island-dot {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--raise-solid);
+}
+
+/* ---- games sheet ---- */
+
+/* The page dims up to just above the sheet; a press on it closes the sheet. */
+.island-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+  transition: opacity var(--d-exit) var(--ease-exit);
+  background: linear-gradient(
+    to top,
+    var(--island-dim) calc(var(--sheet-top, 0px) + 40px),
+    transparent calc(var(--sheet-top, 0px) + 140px)
+  );
+  animation: island-fade var(--t-island) var(--ease) both;
+}
+
+.island-scrim.is-closing {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Centred with margins, so transform is free for the motion: it springs up
+   out of the games item (--origin-x is that item's centre) and drops back
+   quickly, without overshoot, when it closes. */
+.sheet {
+  position: fixed;
+  right: 0;
+  bottom: calc(var(--island-bottom) + var(--island-h) + 12px);
+  left: 0;
+  z-index: 60;
+  width: min(520px, calc(100vw - 16px));
+  margin: 0 auto;
+  padding: 12px;
+  border-radius: var(--r-lg);
+  background: var(--raise);
+  box-shadow: var(--shadow-sheet);
+  transform-origin: var(--origin-x, 50%) calc(100% + 12px + var(--island-h) / 2);
+  animation:
+    sheet-in var(--d-spring) var(--spring-bouncy) both,
+    island-fade var(--d-fade) var(--ease) both;
+}
+
+.sheet.is-closing {
+  pointer-events: none;
+  animation: sheet-out var(--d-exit) var(--ease-exit) both;
+}
+
+@keyframes island-fade {
+  from { opacity: 0; }
+}
+
+@keyframes sheet-in {
+  from { transform: translateY(14px) scale(.9); }
+}
+
+@keyframes sheet-out {
+  to { opacity: 0; transform: translateY(10px) scale(.94); }
+}
+
+.sheet-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.sheet-tab {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.sheet-tab:hover {
+  color: var(--text-bright);
+}
+
+.sheet-tab[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.sheet-filter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  margin-bottom: 10px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  background: var(--card-hover);
+  color: var(--text-muted);
+  cursor: text;
+}
+
+.sheet-filter-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-bright);
+  font-size: 13.5px;
+}
+
+.sheet-filter-input:focus,
+.sheet-filter-input:focus-visible {
+  outline: none;
+}
+
+.sheet-filter-input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.sheet-filter-input::-webkit-search-cancel-button {
+  display: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.sheet-list {
+  scrollbar-width: none;
+}
+
+.sheet-row {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+
+.sheet-cell {
+  position: relative;
+  min-width: 0;
+}
+
+.sheet-game {
+  --sl-ink: #fff;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+/* The state layer and ripple sit on the cover only, in its shape (the
+   cover is the button's full width and square); the name gets none. The
+   doubled class out-ranks the shared .sl::after / .ripple boxes. */
+.sheet-game.sl::after,
+.sheet-game.sl > .ripple {
+  inset: 0 0 auto;
+  aspect-ratio: 1;
+  border-radius: 14px;
+}
+
+.sheet-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  background: var(--bg-4);
+  object-fit: cover;
+}
+
+.sheet-cover.is-empty {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.sheet-name {
+  display: block;
+  margin-top: 5px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--t-fast) var(--ease);
+}
+
+.sheet-game:hover .sheet-name,
+.sheet-game:focus-visible .sheet-name {
+  color: var(--text-bright);
+}
+
+.sheet-game:focus-visible {
+  outline: none;
+}
+
+.sheet-game:focus-visible .sheet-cover {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The heart sits on the cover: shown on hover or focus, and always once filled. */
+.sheet-heart {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, .6);
+  color: rgba(255, 255, 255, .6);
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.sheet-cell:hover .sheet-heart,
+.sheet-cell:focus-within .sheet-heart,
+.sheet-heart[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.sheet-heart:hover {
+  color: #fff;
+}
+
+.sheet-heart[aria-pressed="true"] {
+  color: var(--accent-ink);
+}
+
+:root[data-appearance="light"] .sheet-heart[aria-pressed="true"] {
+  color: #fff;
+}
+
+.sheet-heart:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.sheet-note-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 4px 6px;
+}
+
+.sheet-note {
+  margin: 0;
+  padding: 8px 0 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* ---- windowed list (VirtualList) ---- */
+
+.vlist {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.vlist-spacer {
+  position: relative;
+}
+
+.vlist-row {
+  position: absolute;
+  right: 0;
+  left: 0;
+}
+
+/* ---- music player (MiniPlayer, src/pages/music/mini-player.css) ---- */
+
+.island .mini-np {
+  --mini-np-hover: var(--island-hover);
+}
+
+/* ---- narrow screens ---- */
+
+/* The island keeps the logo, the sections and settings; discord and what's
+   new move into the settings dialog. Labels stay folded: there is no room. */
+@media (max-width: 559.98px) {
+  .island-wide-only {
+    display: none;
+  }
+
+  .island-item.is-expanded {
+    padding: 0 8px;
+  }
+
+  .island-item.is-expanded .island-label {
+    width: 0;
+    margin-left: 0;
+    opacity: 0;
+  }
+}
+
+/* No motion: nothing springs, slides or scales; the sheet just appears. */
+@media (prefers-reduced-motion: reduce) {
+  .island-scrim,
+  .sheet,
+  .sheet.is-closing {
+    animation: none;
+  }
+
+  .island-item,
+  .island-item:active,
+  .island-label {
+    transform: none;
+    transition: color var(--t-fast) var(--ease);
+  }
+}
+
+html.no-motion .island-scrim,
+html.no-motion .sheet,
+html.no-motion .sheet.is-closing {
+  animation: none;
+}
+
+html.no-motion .island-item,
+html.no-motion .island-item:active,
+html.no-motion .island-label {
+  transform: none;
+  transition: none;
+}

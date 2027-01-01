@@ -426,8 +426,13 @@ function createAdBlocker() {
       this.tap(
         frame.hooks.fetch.intercept,
         (context: EscapeContext, result: { response?: unknown }) => {
-          if (!isAdUrl(context.parsed.url.href)) return;
-          const fromRawHeaders = context.request.initialHeaders.constructor.fromRawHeaders;
+          if (!context.parsed?.url?.href || !isAdUrl(context.parsed.url.href)) return;
+          let fromRawHeaders: EscapeContext["request"]["initialHeaders"]["constructor"]["fromRawHeaders"];
+          try {
+            fromRawHeaders = context.request.initialHeaders.constructor.fromRawHeaders;
+          } catch {
+            return;
+          }
           if (context.parsed.destination === "document") {
             result.response = {
               body: '<!doctype html><meta charset="utf-8"><title></title>',
@@ -534,14 +539,25 @@ const engine: Engine = {
 let useLegacy: boolean | null = null;
 let rewriteEngine: Engine | null = null;
 
+export type EngineKind = "scramjet" | "legacy" | "rewrite";
+let activeEngineKind: EngineKind | null = null;
+
+/** Which engine is proxying right now (null until the browser first opens). */
+export function engineKind(): EngineKind | null {
+  return activeEngineKind;
+}
+
 export async function ensureEngine({ extensions = true, modern = false }: { extensions?: boolean; modern?: boolean } = {}): Promise<Engine> {
   useLegacy ??= settingsStore.get().legacyProxy;
   if (useLegacy && !modern) {
     try {
-      return await ensureLegacyEngine();
+      const legacy = await ensureLegacyEngine();
+      activeEngineKind = "legacy";
+      return legacy;
     } catch (error) {
       console.warn("[breeze] legacy proxy engine unavailable, falling back to the rewriting engine", error);
       rewriteEngine ??= createRewriteEngine();
+      activeEngineKind = "rewrite";
       return rewriteEngine;
     }
   }
@@ -551,8 +567,10 @@ export async function ensureEngine({ extensions = true, modern = false }: { exte
   } catch (error) {
     console.warn("[breeze] service worker unavailable, falling back to the rewriting engine", error);
     rewriteEngine ??= createRewriteEngine();
+    activeEngineKind = "rewrite";
     return rewriteEngine;
   }
   if (extensions) await ensureSapphire(instance);
+  activeEngineKind = "scramjet";
   return engine;
 }

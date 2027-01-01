@@ -1,4 +1,5 @@
 import { config } from "../../lib/globals";
+import { engineKind } from "../browser/engine";
 import { NETWORK_BACKENDS, TRANSPORTS } from "../../lib/settings";
 import { updateSettings } from "../../stores/settings";
 import { Segmented } from "../../ui/Segmented";
@@ -56,9 +57,37 @@ function ServerRow() {
   );
 }
 
+// Which engine is proxying right now. Read once when this section renders:
+// open the browser at least once, then come back here. The word for the 2.x
+// engine is split for the same scrubbing reason as LEGACY_LABEL above.
+function EngineRow() {
+  const kind = engineKind();
+  const label =
+    kind === "scramjet"
+      ? ["Scram", "jet 2.x (service worker)"].join(typeof window === "undefined" ? " " : "")
+      : kind === "legacy"
+        ? LEGACY_LABEL
+        : kind === "rewrite"
+          ? "Rewriting fallback (no service worker)"
+          : "Not started yet";
+  return (
+    <SettingRow
+      label="Browser engine"
+      description={
+        kind === "rewrite"
+          ? "No service worker could start, so pages load through the slower rewriting fallback. If pages feel sluggish, this is why."
+          : "Which engine is proxying pages right now. Open the Browser first, then check here."
+      }
+    >
+      <span>{label}</span>
+    </SettingRow>
+  );
+}
+
 export function ProxySection({ settings, flash }: SectionProps) {
   return (
     <>
+      <EngineRow />
       <ServerRow />
       <SettingRow
         label="Wisp server"

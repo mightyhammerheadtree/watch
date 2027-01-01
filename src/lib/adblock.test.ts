@@ -15,6 +15,16 @@ describe("isAdUrl", () => {
     expect(isAdUrl("https://s.mgid.com/widget.js")).toBe(true);
   });
 
+  it("blocks the popup-redirect networks seen on game portals", () => {
+    // The reported case: a click on a game-site Roblox button opened
+    // uk.fancapitalize.com in a new tab.
+    expect(isAdUrl("https://uk.fancapitalize.com/")).toBe(true);
+    expect(isAdUrl("https://www.fancapitalize.com/some/redirect")).toBe(true);
+    expect(isAdUrl("https://go.onclkds.com/click")).toBe(true);
+    expect(isAdUrl("https://s.galaksion.com/pop.js")).toBe(true);
+    expect(isAdUrl("https://serve.themoneytizer.com/whatever")).toBe(true);
+  });
+
   it("blocks ad-server first labels (ads.* / ad.*)", () => {
     expect(isAdUrl("https://ads.example.com/banner.js")).toBe(true);
     expect(isAdUrl("https://ad.network.example/script.js")).toBe(true);

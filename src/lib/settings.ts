@@ -159,6 +159,9 @@ export const DEFAULT_SETTINGS = {
   // Pop-ups and new-window links from proxied pages open as breeze tabs
   // instead of real browser windows. Off: they open as real windows.
   catchPopups: false,
+  // Ad/tracker requests and popup ads are blocked in proxied pages and
+  // games (src/lib/adblock.ts), on top of Sapphire's uBlock. On by default.
+  blockAds: true,
   // The now playing controls in the island, while music is queued.
   musicIsland: true,
   // Closing the browser leaves its tabs open (and running) instead of ending them.
@@ -290,6 +293,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     legacyProxy: bool(input.legacyProxy, DEFAULT_SETTINGS.legacyProxy),
     transport: TRANSPORTS.find((entry) => entry.id === input.transport)?.id ?? DEFAULT_SETTINGS.transport,
     catchPopups: bool(input.catchPopups, DEFAULT_SETTINGS.catchPopups),
+    blockAds: bool(input.blockAds, DEFAULT_SETTINGS.blockAds),
     musicIsland: bool(input.musicIsland, DEFAULT_SETTINGS.musicIsland),
     holdTabs: bool(input.holdTabs, DEFAULT_SETTINGS.holdTabs),
     christmasMode: bool(input.christmasMode, DEFAULT_SETTINGS.christmasMode),

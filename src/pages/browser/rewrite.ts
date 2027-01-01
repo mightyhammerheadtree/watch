@@ -19,9 +19,18 @@
 // are buffered): this is the fallback that keeps pages and games loading
 // where Scramjet cannot start at all, not a replacement for it.
 
+import { AD_HOST_SUBSTRINGS, AD_HOSTS, isAdUrl } from "../../lib/adblock";
 import { staticFetch } from "../../lib/static-net";
+import { settingsStore } from "../../stores/settings";
 import { openInBrowser, registerFrame, stopLoading, updateTab } from "./store";
 import type { Engine, Frame } from "./engine";
+
+const PLACEHOLDER_GIF =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+function adsBlocked(): boolean {
+  return settingsStore.get().blockAds;
+}
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -104,6 +113,7 @@ async function rewriteCss(
     out = await replaceAsync(out, /@import\s+(["'])([^"']+)\1/g, async (match) => {
       const target = resolveAgainst(match[2]!, base);
       if (!isHttp(target)) return match[0];
+      if (adsBlocked() && isAdUrl(target)) return "";
       try {
         const fetched = await fetchText(target, fetchImpl, base);
         const rewritten = await rewriteCss(fetched.text, fetched.finalUrl, depth - 1, fetchImpl, blobs);
@@ -121,6 +131,7 @@ async function rewriteCss(
       if (!raw || /^(data:|blob:|#)/i.test(raw)) return match[0];
       const target = resolveAgainst(raw, base);
       if (!isHttp(target)) return match[0];
+      if (adsBlocked() && isAdUrl(target)) return `url("${PLACEHOLDER_GIF}")`;
       try {
         return `url("${await fetchBlobUrl(target, fetchImpl, base, undefined, blobs)}")`;
       } catch {
@@ -147,6 +158,13 @@ async function rewriteJsModules(
     if (!specifier.startsWith(".") && !specifier.startsWith("/") && !isHttp(specifier)) return match[0];
     const target = resolveAgainst(specifier, base);
     if (!isHttp(target)) return match[0];
+    if (adsBlocked() && isAdUrl(target)) {
+      // An ad module becomes an inert stub instead of a fetched blob.
+      const quote = match[1]!;
+      const rebuilt = match[0].slice(0, match[0].length - specifier.length - 2);
+      const stub = `data:text/javascript;base64,${btoa("export default {};")}`;
+      return `${rebuilt}${quote}${stub}${quote}`;
+    }
     try {
       const fetched = await fetchText(target, fetchImpl, base);
       const rewritten = await rewriteJsModules(fetched.text, fetched.finalUrl, depth - 1, fetchImpl, blobs);
@@ -174,6 +192,10 @@ async function rewriteSrcset(
     const target = url ? resolveAgainst(url, base) : "";
     if (!target || !isHttp(target)) {
       rewritten.push(candidate);
+      continue;
+    }
+    if (adsBlocked() && isAdUrl(target)) {
+      rewritten.push([PLACEHOLDER_GIF, ...descriptors].join(" "));
       continue;
     }
     try {
@@ -208,6 +230,29 @@ export async function rewriteHtml(
   const baseEl = doc.querySelector("base[href]");
   const base = baseEl ? resolveAgainst(baseEl.getAttribute("href")!, baseUrl) : baseUrl;
   baseEl?.remove();
+
+  // Ad subresources are dropped before any fetching: scripts/iframes/links
+  // are removed outright, images become a transparent placeholder, and
+  // media src attributes are emptied. Anchors/forms are left in place —
+  // the runtime + parent filter their navigations.
+  if (adsBlocked()) {
+    doc.querySelectorAll("script[src], iframe[src], frame[src], link[href], embed[src], object[data]").forEach((el) => {
+      const tag = el.tagName.toLowerCase();
+      const attr = tag === "link" ? "href" : tag === "object" ? "data" : "src";
+      const raw = el.getAttribute(attr);
+      if (raw && isAdUrl(resolveAgainst(raw, base))) el.remove();
+    });
+    doc.querySelectorAll("img[src], source[src], video[src], audio[src], track[src], input[src]").forEach((el) => {
+      const raw = el.getAttribute("src");
+      if (!raw || !isAdUrl(resolveAgainst(raw, base))) return;
+      if (el.tagName.toLowerCase() === "img") el.setAttribute("src", PLACEHOLDER_GIF);
+      else el.removeAttribute("src");
+    });
+    doc.querySelectorAll("video[poster]").forEach((el) => {
+      const raw = el.getAttribute("poster");
+      if (raw && isAdUrl(resolveAgainst(raw, base))) el.setAttribute("poster", PLACEHOLDER_GIF);
+    });
+  }
 
   const tasks: Promise<unknown>[] = [];
   const swapped = (
@@ -326,7 +371,7 @@ export async function rewriteHtml(
   await Promise.allSettled(tasks);
 
   const boot = doc.createElement("script");
-  boot.textContent = `${REWRITE_RUNTIME}(${JSON.stringify(originOf(base))},${JSON.stringify(base)});`;
+  boot.textContent = `${REWRITE_RUNTIME}(${JSON.stringify(AD_HOSTS)},${JSON.stringify(AD_HOST_SUBSTRINGS)},${adsBlocked() ? "true" : "false"},${JSON.stringify(originOf(base))},${JSON.stringify(base)});`;
   (doc.head ?? doc.documentElement).insertBefore(boot, doc.head?.firstChild ?? null);
 
   return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
@@ -340,7 +385,7 @@ export async function rewriteHtml(
 // backticks, ${} sequences and the script close tag so it survives being a
 // JS string here and a <script> body there.
 
-const REWRITE_RUNTIME = `(function (origin, initialUrl) {
+const REWRITE_RUNTIME = `(function (adHosts, adSubstrings, blockAds, origin, initialUrl) {
   "use strict";
   var PARENT = window.parent;
   if (!PARENT || PARENT === window) return;
@@ -358,6 +403,87 @@ const REWRITE_RUNTIME = `(function (origin, initialUrl) {
     try { return new URL(String(u), virtualUrl).href; } catch (e) { return String(u); }
   }
   function isHttp(u) { return /^https?:\\/\\//i.test(u); }
+
+  // Ad scrubbing (mirrors the parent-side blocklist in src/lib/adblock.ts):
+  // dynamically inserted ad elements are removed or neutralised, and the
+  // src setters for script/iframe/img refuse ad URLs outright. Fetch/XHR/
+  // WebSocket traffic is filtered by the parent bridge regardless.
+  var PLACEHOLDER_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  function isAdHostName(host) {
+    var h = String(host || "").toLowerCase();
+    if (!h) return false;
+    for (var i = 0; i < adHosts.length; i++) {
+      var s = adHosts[i];
+      if (h === s) return true;
+      if (h.length > s.length + 1 && h.slice(h.length - s.length - 1) === "." + s) return true;
+    }
+    for (var j = 0; j < adSubstrings.length; j++) {
+      if (h.indexOf(adSubstrings[j]) !== -1) return true;
+    }
+    var first = h.split(".")[0];
+    return first === "ads" || first === "ad";
+  }
+  function isAdHref(value) {
+    if (!blockAds || !value) return false;
+    try { return isAdHostName(new URL(String(value), virtualUrl).hostname); } catch (e) { return false; }
+  }
+  function scrubElement(el) {
+    if (!blockAds || !el || typeof el.getAttribute !== "function") return;
+    var tag = (el.tagName || "").toLowerCase();
+    var attr = tag === "link" ? "href" : tag === "object" ? "data" : "src";
+    var value = el.getAttribute(attr);
+    if (!value || !isAdHref(value)) return;
+    if (tag === "script" || tag === "iframe" || tag === "link" || tag === "embed" || tag === "object") {
+      if (typeof el.remove === "function") el.remove();
+    } else if (tag === "img") {
+      el.setAttribute("src", PLACEHOLDER_GIF);
+    } else {
+      el.removeAttribute(attr);
+    }
+  }
+  var SCRUB_SELECTOR = "script[src], iframe[src], link[href], img[src], source[src], video[src], embed[src], object[data]";
+  function scrubTree(root) {
+    if (!root || root.nodeType !== 1) return;
+    scrubElement(root);
+    if (root.querySelectorAll) {
+      var found = root.querySelectorAll(SCRUB_SELECTOR);
+      for (var i = 0; i < found.length; i++) scrubElement(found[i]);
+    }
+  }
+  function patchSrcSetter(proto, replacement) {
+    if (!proto) return;
+    var desc = Object.getOwnPropertyDescriptor(proto, "src");
+    if (!desc || !desc.set || !desc.get) return;
+    var nativeSet = desc.set;
+    try {
+      Object.defineProperty(proto, "src", {
+        configurable: true,
+        enumerable: desc.enumerable,
+        get: desc.get,
+        set: function (value) {
+          if (value && isAdHref(String(value))) nativeSet.call(this, replacement);
+          else nativeSet.call(this, value);
+        },
+      });
+    } catch (e) {}
+  }
+  if (blockAds) {
+    patchSrcSetter(window.HTMLScriptElement && HTMLScriptElement.prototype, "data:,");
+    patchSrcSetter(window.HTMLIFrameElement && HTMLIFrameElement.prototype, "about:blank");
+    patchSrcSetter(window.HTMLImageElement && HTMLImageElement.prototype, PLACEHOLDER_GIF);
+    try {
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var m = muts[i];
+          if (m.type === "attributes") { scrubElement(m.target); continue; }
+          for (var j = 0; j < m.addedNodes.length; j++) scrubTree(m.addedNodes[j]);
+        }
+      }).observe(document.documentElement, {
+        subtree: true, childList: true, attributes: true, attributeFilter: ["src", "href", "data"],
+      });
+    } catch (e) {}
+  }
+
 
   function serializeBody(body) {
     return Promise.resolve(body).then(function (b) {
@@ -669,6 +795,7 @@ const REWRITE_RUNTIME = `(function (origin, initialUrl) {
     if (!href || href.charAt(0) === "#" || /^javascript:/i.test(href)) return;
     var url = resolveUrl(href);
     if (!isHttp(url)) return;
+    if (isAdHref(url)) { ev.preventDefault(); return; }
     var blank = anchor.target === "_blank" || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button === 1;
     var named = anchor.target && anchor.target !== "_self" && anchor.target !== "_parent" && anchor.target !== "_top" && anchor.target !== "_blank";
     if (named) return;
@@ -721,7 +848,7 @@ const REWRITE_RUNTIME = `(function (origin, initialUrl) {
   });
 
   window.open = function (url) {
-    if (url) post("open", { url: resolveUrl(String(url)) });
+    if (url && !isAdHref(String(url))) post("open", { url: resolveUrl(String(url)) });
     return null;
   };
 
@@ -947,6 +1074,18 @@ export class RewriteFrame {
             // frame is gone
           }
         };
+        if (adsBlocked() && isAdUrl(String(msg.url))) {
+          reply({
+            kind: "rw:fetch-result",
+            id,
+            ok: true,
+            status: 204,
+            statusText: "No Content",
+            headers: [],
+            body: new ArrayBuffer(0),
+          });
+          break;
+        }
         defaultFetch(String(msg.url), init).then(
           async (response) => {
             const body = await response.arrayBuffer().catch(() => new ArrayBuffer(0));
@@ -979,12 +1118,12 @@ export class RewriteFrame {
       }
       case "rw:navigate": {
         const url = String(msg.url || "");
-        if (isHttp(url)) this.go(url);
+        if (isHttp(url) && !(adsBlocked() && isAdUrl(url))) this.go(url);
         break;
       }
       case "rw:navigate-post": {
         const url = String(msg.url || "");
-        if (!isHttp(url)) break;
+        if (!isHttp(url) || (adsBlocked() && isAdUrl(url))) break;
         this.stack.length = this.index + 1;
         this.stack.push(url);
         this.index = this.stack.length - 1;
@@ -997,7 +1136,7 @@ export class RewriteFrame {
       }
       case "rw:open": {
         const url = String(msg.url || "");
-        if (isHttp(url)) openInBrowser(url);
+        if (isHttp(url) && !(adsBlocked() && isAdUrl(url))) openInBrowser(url);
         break;
       }
       case "rw:urlchange": {
@@ -1009,6 +1148,17 @@ export class RewriteFrame {
         break;
       }
       case "rw:ws-open": {
+        if (adsBlocked() && isAdUrl(String(msg.url))) {
+          try {
+            source.postMessage(
+              { kind: "rw:ws-event", socketId: msg.socketId, event: "close", code: 1006, reason: "blocked" },
+              "*",
+            );
+          } catch {
+            // frame is gone
+          }
+          break;
+        }
         const key = this.key(source, Number(msg.socketId));
         let socket: WebSocket;
         try {

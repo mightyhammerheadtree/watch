@@ -155,6 +155,12 @@ export function ProxySection({ settings, flash }: SectionProps) {
         <Switch label="Catch pop-ups" checked={settings.catchPopups} onChange={() => toggle("catchPopups", flash)} />
       </SettingRow>
       <SettingRow
+        label="Block ads"
+        description="Blocks ad and tracker requests, ad banners, and popup ads inside proxied pages and games (on top of uBlock). A few sites detect the blocked requests and complain; turn off for those."
+      >
+        <Switch label="Block ads" checked={settings.blockAds} onChange={() => toggle("blockAds", flash)} />
+      </SettingRow>
+      <SettingRow
         label="Hold my Tabs"
         description="Closing the browser keeps your tabs open, still loaded, for when you come back. Off, closing ends every tab."
       >

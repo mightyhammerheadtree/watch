@@ -32,6 +32,7 @@ type SwitchKey =
   | "disguiseText"
   | "legacyProxy"
   | "catchPopups"
+  | "blockAds"
   | "musicIsland"
   | "holdTabs"
   | "christmasMode";

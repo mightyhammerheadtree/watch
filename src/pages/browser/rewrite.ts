@@ -409,23 +409,39 @@ const REWRITE_RUNTIME = `(function (adHosts, adSubstrings, blockAds, origin, ini
   // src setters for script/iframe/img refuse ad URLs outright. Fetch/XHR/
   // WebSocket traffic is filtered by the parent bridge regardless.
   var PLACEHOLDER_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  var adHostCache = {};
+  var adHostCacheSize = 0;
   function isAdHostName(host) {
     var h = String(host || "").toLowerCase();
     if (!h) return false;
-    for (var i = 0; i < adHosts.length; i++) {
+    var cached = adHostCache[h];
+    if (cached !== undefined) return cached;
+    var verdict = false;
+    for (var i = 0; !verdict && i < adHosts.length; i++) {
       var s = adHosts[i];
-      if (h === s) return true;
-      if (h.length > s.length + 1 && h.slice(h.length - s.length - 1) === "." + s) return true;
+      if (h === s || (h.length > s.length + 1 && h.slice(h.length - s.length - 1) === "." + s)) verdict = true;
     }
-    for (var j = 0; j < adSubstrings.length; j++) {
-      if (h.indexOf(adSubstrings[j]) !== -1) return true;
+    for (var j = 0; !verdict && j < adSubstrings.length; j++) {
+      if (h.indexOf(adSubstrings[j]) !== -1) verdict = true;
     }
-    var first = h.split(".")[0];
-    return first === "ads" || first === "ad";
+    if (!verdict) {
+      var first = h.split(".")[0];
+      verdict = first === "ads" || first === "ad";
+    }
+    if (adHostCacheSize > 4096) { adHostCache = {}; adHostCacheSize = 0; }
+    adHostCache[h] = verdict;
+    adHostCacheSize += 1;
+    return verdict;
   }
   function isAdHref(value) {
     if (!blockAds || !value) return false;
-    try { return isAdHostName(new URL(String(value), virtualUrl).hostname); } catch (e) { return false; }
+    var v = String(value);
+    if (/^(data:|blob:|#)/i.test(v)) return false;
+    // Relative references resolve against the page origin the user chose:
+    // never ad hosts, and they are the hot path on mutation-heavy pages,
+    // so only absolute / protocol-relative values pay for a URL parse.
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(v) && v.slice(0, 2) !== "//") return false;
+    try { return isAdHostName(new URL(v, virtualUrl).hostname); } catch (e) { return false; }
   }
   function scrubElement(el) {
     if (!blockAds || !el || typeof el.getAttribute !== "function") return;
@@ -471,13 +487,28 @@ const REWRITE_RUNTIME = `(function (adHosts, adSubstrings, blockAds, origin, ini
     patchSrcSetter(window.HTMLScriptElement && HTMLScriptElement.prototype, "data:,");
     patchSrcSetter(window.HTMLIFrameElement && HTMLIFrameElement.prototype, "about:blank");
     patchSrcSetter(window.HTMLImageElement && HTMLImageElement.prototype, PLACEHOLDER_GIF);
+    var scrubQueue = [];
+    var scrubScheduled = false;
+    function scheduleScrub() {
+      if (scrubScheduled) return;
+      scrubScheduled = true;
+      var run = function () {
+        scrubScheduled = false;
+        var batch = scrubQueue;
+        scrubQueue = [];
+        for (var i = 0; i < batch.length; i++) scrubTree(batch[i]);
+      };
+      if (window.requestAnimationFrame) window.requestAnimationFrame(run);
+      else setTimeout(run, 16);
+    }
     try {
       new MutationObserver(function (muts) {
         for (var i = 0; i < muts.length; i++) {
           var m = muts[i];
-          if (m.type === "attributes") { scrubElement(m.target); continue; }
-          for (var j = 0; j < m.addedNodes.length; j++) scrubTree(m.addedNodes[j]);
+          if (m.type === "attributes") { scrubQueue.push(m.target); continue; }
+          for (var j = 0; j < m.addedNodes.length; j++) scrubQueue.push(m.addedNodes[j]);
         }
+        if (scrubQueue.length) scheduleScrub();
       }).observe(document.documentElement, {
         subtree: true, childList: true, attributes: true, attributeFilter: ["src", "href", "data"],
       });

@@ -57,6 +57,16 @@ export const AD_HOSTS: string[] = [
   "clickadu.com",
   "popunder.net",
   "popmyads.com",
+  "fancapitalize.com",
+  "onclkds.com",
+  "galaksion.com",
+  "evadav.com",
+  "richads.com",
+  "themoneytizer.com",
+  "ad-maven.com",
+  "admaven.com",
+  "effectivecpmnetwork.com",
+  "highperformanceformat.com",
   // Tracker/analytics staples
   "hotjar.com",
   "clarity.ms",
@@ -84,6 +94,16 @@ export const AD_HOST_SUBSTRINGS: string[] = [
   "monetag",
   "popcash",
   "popads",
+  "fancapital",
+  "popunder",
+  "onclick",
+  "onclkds",
+  "galaksion",
+  "evadav",
+  "richads",
+  "themoneytizer",
+  "admaven",
+  "ad-maven",
 ];
 
 function hostOf(url: string): string {
@@ -94,19 +114,39 @@ function hostOf(url: string): string {
   }
 }
 
+// Hostname verdicts repeat constantly (every subresource on a page), so
+// memoize them; the lists never change at runtime, so entries never stale.
+const hostCache = new Map<string, boolean>();
+
 /** Is this hostname (already lowercased, no port) an ad/tracker host? */
 export function isAdHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   if (!host) return false;
+  const cached = hostCache.get(host);
+  if (cached !== undefined) return cached;
+  let verdict = false;
   for (const suffix of AD_HOSTS) {
-    if (host === suffix || host.endsWith(`.${suffix}`)) return true;
+    if (host === suffix || host.endsWith(`.${suffix}`)) {
+      verdict = true;
+      break;
+    }
   }
-  for (const fragment of AD_HOST_SUBSTRINGS) {
-    if (host.includes(fragment)) return true;
+  if (!verdict) {
+    for (const fragment of AD_HOST_SUBSTRINGS) {
+      if (host.includes(fragment)) {
+        verdict = true;
+        break;
+      }
+    }
   }
-  // ads.example.com / ad.example.com: the classic dedicated ad-server label.
-  const firstLabel = host.split(".")[0];
-  return firstLabel === "ads" || firstLabel === "ad";
+  if (!verdict) {
+    // ads.example.com / ad.example.com: the classic dedicated ad-server label.
+    const firstLabel = host.split(".")[0];
+    verdict = firstLabel === "ads" || firstLabel === "ad";
+  }
+  if (hostCache.size > 8192) hostCache.clear();
+  hostCache.set(host, verdict);
+  return verdict;
 }
 
 /** Is this URL served by an ad/tracker host? Unparseable URLs pass. */

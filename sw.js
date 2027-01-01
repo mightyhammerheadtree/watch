@@ -4,7 +4,7 @@ if (navigator.userAgent.includes("Firefox")) {
     writable: false,
   });
 }
-importScripts("/controller/controller.sw.js");
+importScripts("./controller/controller.sw.js");
 
 // The controller answers a page it couldn't fetch with a bare text/plain 500.
 // Browsers show plain text with `color-scheme: light dark`, so inside breeze's

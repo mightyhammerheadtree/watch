@@ -26,6 +26,7 @@ import {
   type Tab,
 } from "./store";
 import { ensureLegacyEngine } from "./legacy";
+import { createRewriteEngine } from "./rewrite";
 import { createProxyTransport, resolveProxyBackend } from "./static-transport";
 import { createBloxLaunchPlugin } from "./blox";
 import { parseGamesStart } from "./blox-launch";
@@ -160,7 +161,15 @@ async function ensureController(): Promise<any> {
     }
 
     await navigator.serviceWorker.register(asset(runtime.swFile), { scope: "./" });
-    const registration = await navigator.serviceWorker.ready;
+    // `.ready` never resolves if the worker fails to install (e.g. an
+    // importScripts 404): race it so the caller can fall back to the
+    // SW-free rewriting engine instead of hanging a tab forever.
+    const registration = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error("service worker did not become ready")), 30_000),
+      ),
+    ]);
     const serviceworker = navigator.serviceWorker.controller ?? registration.active;
 
     plugins = await import(/* @vite-ignore */ asset("assets/vendor/scramjet-utils.mjs"));
@@ -184,7 +193,12 @@ async function ensureController(): Promise<any> {
       scramjetConfig: window.$scramjet.defaultConfig,
       config: scramjetPaths(registration.scope),
     });
-    await instance.wait();
+    await Promise.race([
+      instance.wait(),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error("scramjet controller did not boot")), 30_000),
+      ),
+    ]);
     controller = instance;
     return instance;
   })();
@@ -446,12 +460,34 @@ const engine: Engine = {
 // engines own different service workers and cannot hand a tab between them.
 // A tab marked `modern` (roblox.com from the island) asks for 2.x regardless;
 // the two workers have separate scopes (/ and assets/legacy/), so both run.
+//
+// When no service worker can be registered at all (Firefox private windows,
+// an http:// origin, a host path the worker script can't be reached from),
+// the SW-free rewrite engine takes over (rewrite.ts). In static mode that
+// includes the normal failure: Scramjet's controller boot now throws instead
+// of hanging (see ensureController), and ensureEngine falls back here.
 let useLegacy: boolean | null = null;
+let rewriteEngine: Engine | null = null;
 
 export async function ensureEngine({ extensions = true, modern = false }: { extensions?: boolean; modern?: boolean } = {}): Promise<Engine> {
   useLegacy ??= settingsStore.get().legacyProxy;
-  if (useLegacy && !modern) return ensureLegacyEngine();
-  const instance = await ensureController();
+  if (useLegacy && !modern) {
+    try {
+      return await ensureLegacyEngine();
+    } catch (error) {
+      console.warn("[breeze] legacy proxy engine unavailable, falling back to the rewriting engine", error);
+      rewriteEngine ??= createRewriteEngine();
+      return rewriteEngine;
+    }
+  }
+  let instance: Awaited<ReturnType<typeof ensureController>>;
+  try {
+    instance = await ensureController();
+  } catch (error) {
+    console.warn("[breeze] service worker unavailable, falling back to the rewriting engine", error);
+    rewriteEngine ??= createRewriteEngine();
+    return rewriteEngine;
+  }
   if (extensions) await ensureSapphire(instance);
   return engine;
 }

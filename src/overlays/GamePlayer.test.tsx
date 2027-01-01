@@ -1,5 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { vi } from "vitest";
 import type { Game } from "../lib/games";
 import { navigation } from "../app/useDocumentBehaviours";
 import { libraryStore } from "../stores/library";
@@ -11,6 +12,18 @@ import { buildGameDownload, GamePlayer, gameLaunchPlan } from "./GamePlayer";
 
 const local: Game = { id: "2048", name: "2048", path: "2048/index.html", img: "http://x/2048.png", source: "games" };
 const port: Game = { id: "wp:1", name: "Port", path: "", webportUrl: "https://wasm.rip/g/1/", source: "webports" };
+
+// The SW-free rewriting engine fetches through staticFetch; fail fast so a
+// proxied webport settles on the engine's error document in tests.
+vi.mock("../lib/static-net", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/static-net")>();
+  return {
+    ...actual,
+    staticFetch: vi.fn(async () => {
+      throw new TypeError("offline");
+    }),
+  };
+});
 const api = (path: string) => path.replace(/^\//, "");
 
 describe("gameLaunchPlan", () => {
@@ -104,17 +117,28 @@ describe("<GamePlayer/>", () => {
     replace.mockRestore();
   });
 
-  it("starts a webport through the proxy and offers a retry when the engine cannot start", async () => {
-    // jsdom has no service worker, so ensureEngine() rejects.
+  it("starts a webport through the rewriting fallback when no service worker can start", async () => {
+    // jsdom has no service worker: ensureEngine() resolves with the SW-free
+    // rewriting engine, so the port is framed (settling on the engine's
+    // error document because staticFetch is mocked offline) with no alert.
+    const create = (URL as { createObjectURL?: unknown }).createObjectURL;
+    const revoke = (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    (URL as { createObjectURL: unknown }).createObjectURL = () => "blob:mock";
+    (URL as { revokeObjectURL: unknown }).revokeObjectURL = () => {};
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    await act(async () => openGame(port));
-    expect(overlay.querySelector("iframe")).toBeNull();
-    const alert = overlay.querySelector('[role="alert"]')!;
-    expect(alert.textContent).toContain("could not start the proxy: this browser has no service worker support");
-    const retry = alert.querySelector("button")!;
-    await act(async () => retry.click());
-    expect(error).toHaveBeenCalledTimes(2);
-    error.mockRestore();
+    try {
+      await act(async () => openGame(port));
+      const frame = overlay.querySelector<HTMLIFrameElement>("iframe");
+      expect(frame).not.toBeNull();
+      expect(frame!.getAttribute("sandbox")).toContain("allow-same-origin");
+      expect(frame!.src).toBe("blob:mock");
+      expect(overlay.querySelector('[role="alert"]')).toBeNull();
+      expect(error).not.toHaveBeenCalledWith("[games] proxy failed:", expect.anything());
+    } finally {
+      error.mockRestore();
+      (URL as { createObjectURL?: unknown }).createObjectURL = create;
+      (URL as { revokeObjectURL?: unknown }).revokeObjectURL = revoke;
+    }
   });
 
   it("Escape closes it and lifts the inert", async () => {

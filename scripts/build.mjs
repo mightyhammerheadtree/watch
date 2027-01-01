@@ -29,17 +29,21 @@ const HEAD_SCRIPTS = ["b.config.js", "b.appearance.js", "b.glyphs.js", "b.monito
 
 const salt = randomBytes(8).toString("hex");
 
-// --relative-paths (the SVG/CDN build): quoted "/assets/…", "/controller/…",
-// "/scramjet/…" become "./assets/…" so they resolve against the document
-// instead of the host's root. The Vite bundle is already document-relative, but
-// the head scripts are not. It has to happen here, before obfuscation packs
-// every string into an encoded array that nothing downstream can read.
-const relativePaths = process.argv.includes("--relative-paths");
-const QUOTED_ABSOLUTE = /(["'`])\/(assets|controller|scramjet)\//g;
-
 // --svg (the SVG build): the app bundle is emitted as a single classic IIFE
 // script instead of ES modules. See buildApp().
 const svgMode = process.argv.includes("--svg");
+
+// Document-relative paths are the default now (and --relative-paths keeps
+// meaning the same): quoted "/assets/…", "/controller/…", "/scramjet/…"
+// become "./assets/…" so they resolve against the document instead of the
+// host's root. The static build is routinely served from a sub-path (GitHub
+// Pages serves this repo at /watch/), where root-absolute references 404 —
+// the service worker's importScripts included. The Vite bundle is already
+// document-relative, but the head scripts are not. It has to happen here,
+// before obfuscation packs every string into an encoded array that nothing
+// downstream can read.
+const relativePaths = !svgMode || process.argv.includes("--relative-paths");
+const QUOTED_ABSOLUTE = /(["'`])\/(assets|controller|scramjet)\//g;
 
 // The anti-evasion pass (scripts/postbuild.mjs) runs on both builds; svg skips
 // only the obfuscation step. `portable` marks the builds whose paths must stay

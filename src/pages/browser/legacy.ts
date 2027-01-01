@@ -10,7 +10,7 @@
 // urlchange event, and the panic key is relayed from each page the frame loads.
 import { handlePanicKey } from "../../app/useDocumentBehaviours";
 import { asset } from "../../lib/asset";
-import { resolveWispServer, wispForTransport } from "../../lib/browser-url";
+import { wispCandidates, wispForTransport } from "../../lib/browser-url";
 import { config } from "../../lib/globals";
 import { configuredWisp, loaderWorker } from "../../lib/loader";
 import { settingsStore } from "../../stores/settings";
@@ -67,7 +67,15 @@ export function ensureLegacyEngine(): Promise<Engine> {
   enginePromise ??= (async () => {
     await config().ready;
     const { transport, wispServer } = settingsStore.get();
-    const wisp = wispForTransport(resolveWispServer(location, wispServer, await configuredWisp(wispServer, config().wisp)), transport);
+    // First static candidate (override → configured → public pool), never a
+    // same-origin /wind/ guess: the static build has no relay there.
+    const candidates = wispCandidates(
+      location,
+      wispServer,
+      await configuredWisp(wispServer, config().wisp),
+      [...(config().wispPool ?? []), ...(config().pool ?? []).map((entry) => entry.wisp)],
+    );
+    const wisp = wispForTransport(candidates[0] ?? "", transport);
     const { start } = await import(/* @vite-ignore */ asset("assets/legacy/boot.mjs"));
     // On a loader copy the loader's worker carries the 1.x worker (boot.mjs).
     return legacyEngine(await start({ wisp, transport, embedded: loaderWorker() !== null }));

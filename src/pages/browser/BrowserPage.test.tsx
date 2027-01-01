@@ -1,7 +1,20 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { vi } from "vitest";
 import { BrowserPage } from "./BrowserPage";
 import { browserStore, openInBrowser } from "./store";
+
+// The SW-free rewriting engine fetches through staticFetch; make it fail fast
+// so the frame settles on its error document instead of probing real relays.
+vi.mock("../../lib/static-net", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/static-net")>();
+  return {
+    ...actual,
+    staticFetch: vi.fn(async () => {
+      throw new TypeError("offline");
+    }),
+  };
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -64,13 +77,24 @@ describe("<BrowserPage/>", () => {
     expect(localStorage.getItem("breeze_browser_collapsed")).toBe("1");
   });
 
-  it("shows the proxy error with a retry when the engine cannot start", async () => {
-    openInBrowser("example.com");
-    await act(async () => root.render(<BrowserPage hidden={false} />));
-    const alert = host.querySelector('[role="alert"]')!;
-    expect(alert.textContent).toContain("could not start the proxy");
-    const nav = browserStore.get().tabs[0]!.nav;
-    await act(async () => alert.querySelector("button")!.click());
-    expect(browserStore.get().tabs[0]!.nav).toBe(nav + 1);
+  it("falls back to the rewriting engine when no service worker can start", async () => {
+    // jsdom has no service worker: ensureEngine() must resolve with the
+    // SW-free rewriting engine (no proxy-error alert), and the tab gets a
+    // frame that settles on the error document.
+    const create = (URL as { createObjectURL?: unknown }).createObjectURL;
+    const revoke = (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    (URL as { createObjectURL: unknown }).createObjectURL = () => "blob:mock";
+    (URL as { revokeObjectURL: unknown }).revokeObjectURL = () => {};
+    try {
+      openInBrowser("example.com");
+      await act(async () => root.render(<BrowserPage hidden={false} />));
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      const iframe = host.querySelector<HTMLIFrameElement>(".browser-pane iframe");
+      expect(iframe).not.toBeNull();
+      expect(iframe!.src).toBe("blob:mock");
+    } finally {
+      (URL as { createObjectURL?: unknown }).createObjectURL = create;
+      (URL as { revokeObjectURL?: unknown }).revokeObjectURL = revoke;
+    }
   });
 });

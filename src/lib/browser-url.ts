@@ -143,9 +143,9 @@ export function resolveWispServer(
 // the Settings override on its own when one is set (the visitor asked for
 // exactly that server), else the configured server (a backend pool entry, or
 // the static pool's first entry from b.config.js), then the public defaults.
-// A same-origin /wind/ answer from resolveWispServer is only offered when it
-// is not one of the public defaults and no static pool was supplied, so a
-// server-backed deployment still probes its own relay first.
+// Same-origin /wind/ is deliberately NOT a candidate: this fork has no server
+// relay there, so probing it only logs a 404 handshake on every network. A
+// server-backed deployment gets its relay in through `configured`/`pool`.
 export function wispCandidates(
   location: { protocol: string; hostname: string; host: string },
   override?: unknown,
@@ -166,7 +166,6 @@ export function wispCandidates(
   add(configured);
   for (const url of pool ?? []) add(url);
   for (const url of DEFAULT_WISP_SERVERS) add(url);
-  add(resolveWispServer(location));
   return out;
 }
 

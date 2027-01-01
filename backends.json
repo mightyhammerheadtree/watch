@@ -1,0 +1,76 @@
+{
+  "default": "prod",
+  "backends": {
+    "prod": {
+      "description": "SVG on jsDelivr (breezeontop/svg), API + Wisp on the mathematics.* pool",
+      "cdn": "https://cdn.jsdelivr.net/gh/breezeontop/svg@main/",
+      "pool": [
+        {
+          "api": "https://mathematics.kristenblackburnvolleyballcamps.com",
+          "wisp": "wss://mathematics.kristenblackburnvolleyballcamps.com/wind/"
+        },
+        {
+          "api": "https://mathematics.southpadreislandkiteboarding.com",
+          "wisp": "wss://mathematics.southpadreislandkiteboarding.com/wind/"
+        },
+        {
+          "api": "https://mathematics.bananadogstore.com",
+          "wisp": "wss://mathematics.bananadogstore.com/wind/"
+        },
+        {
+          "api": "https://mathematics.aplusmartialarts-templehills.com",
+          "wisp": "wss://mathematics.aplusmartialarts-templehills.com/wind/"
+        },
+        {
+          "api": "https://mathematics.actingoutdoor.com",
+          "wisp": "wss://mathematics.actingoutdoor.com/wind/"
+        },
+        {
+          "api": "https://mathematics.restorecounselingcenter.org",
+          "wisp": "wss://mathematics.restorecounselingcenter.org/wind/"
+        }
+      ],
+      "loader": {
+        "repo": "breezeontop/svg",
+        "worker": "q4n.js",
+        "keys": ["BEhh/2rEX9Ad9o4DX80ivphsAg5oCSJ9G/ORMFRcBcg1szs/tUiMv84vqGSFg1sXDVfbys9c3m4xYl6ijde3tF0="]
+      }
+    },
+    "s3": {
+      "description": "S3 buckets (index.html); app and images load from the jsDelivr mirrors, falling back to the bucket",
+      "buckets": ["penpad", "oakdesk", "fernpad"],
+      "mirrors": ["cdnschoolwork/atlas", "cdnschoolwork/globe"],
+      "pool": [
+        {
+          "api": "https://mathematics.kristenblackburnvolleyballcamps.com",
+          "wisp": "wss://mathematics.kristenblackburnvolleyballcamps.com/wind/"
+        },
+        {
+          "api": "https://mathematics.southpadreislandkiteboarding.com",
+          "wisp": "wss://mathematics.southpadreislandkiteboarding.com/wind/"
+        },
+        {
+          "api": "https://mathematics.bananadogstore.com",
+          "wisp": "wss://mathematics.bananadogstore.com/wind/"
+        },
+        {
+          "api": "https://mathematics.aplusmartialarts-templehills.com",
+          "wisp": "wss://mathematics.aplusmartialarts-templehills.com/wind/"
+        },
+        {
+          "api": "https://mathematics.actingoutdoor.com",
+          "wisp": "wss://mathematics.actingoutdoor.com/wind/"
+        },
+        {
+          "api": "https://mathematics.restorecounselingcenter.org",
+          "wisp": "wss://mathematics.restorecounselingcenter.org/wind/"
+        }
+      ]
+    },
+    "same-origin": {
+      "description": "Backend is whatever serves the files (local testing)",
+      "api": "",
+      "wisp": ""
+    }
+  }
+}

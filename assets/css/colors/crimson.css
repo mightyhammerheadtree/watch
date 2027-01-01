@@ -1,0 +1,10 @@
+:root,
+.surface-dark {
+    --accent: #e39a9f;
+    --on-accent: #0a0a0a;
+}
+
+:root[data-appearance="light"] {
+    --accent: #e0676f;
+    --on-accent: #111111;
+}

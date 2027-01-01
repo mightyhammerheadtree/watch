@@ -1,0 +1,712 @@
+/* UI primitives in the legacy breeze shapes (assets/css/settings.css,
+   dropdowns.css): borderless pills on the --field fill, and whatever is
+   selected takes the accent. Controls are 36px (32px small).
+   Hover and press are the shared state layer (.sl, src/styles/interaction.css):
+   the fills below never change on hover. */
+
+.icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  fill: none;
+  stroke: none;
+}
+
+/* Button */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.btn.is-sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: var(--fs-sm);
+}
+
+.btn:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.btn-ghost {
+  background: var(--field);
+  color: var(--text-bright);
+}
+
+.btn-plain {
+  color: var(--text-2);
+}
+
+.btn-plain:hover:not(:disabled) {
+  color: var(--text-bright);
+}
+
+.btn-plain[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--text-bright);
+}
+
+/* Small round buttons give a little more on press, like the island's items. */
+.icon-btn {
+  --squish: .92;
+  width: 36px;
+  padding: 0;
+}
+
+.icon-btn.is-sm {
+  width: 32px;
+}
+
+/* Segmented: a pill track on the field fill with an accent-filled pill thumb. */
+.seg {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: 36px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--field);
+}
+
+.seg.is-sm {
+  height: 32px;
+}
+
+.seg.is-sm .seg-option {
+  padding: 0 12px;
+}
+
+.seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--seg-count));
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transform: translateX(calc(var(--seg-index) * 100%));
+  /* The soft spring: a bouncier one would carry the thumb past the track. */
+  transition: transform var(--d-spring-soft) var(--spring-soft);
+}
+
+.seg-option {
+  position: relative;
+  min-width: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.seg-option:hover {
+  color: var(--text-bright);
+}
+
+.seg-option[aria-checked="true"],
+.seg-option[aria-checked="true"]:hover {
+  color: var(--on-accent);
+}
+
+.seg-option:focus-visible {
+  outline-offset: 1px;
+}
+
+/* The selected option shows a leading check, as M3's segmented buttons do.
+   It takes no room: the label slides right by half the check and its gap
+   (a transform), and the check hangs off the label's left edge, so the
+   content stays centred and the option keeps its width. */
+.seg-label {
+  position: relative;
+  display: inline-block;
+  transition: transform var(--d-spring-soft) var(--spring-soft);
+}
+
+.seg-check {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 3px 0 0;
+  opacity: 0;
+  transform: scale(.4);
+  transition: opacity var(--t-fast) var(--ease), transform var(--d-spring) var(--spring-bouncy);
+}
+
+.seg-option[aria-checked="true"] .seg-label {
+  transform: translateX(7.5px);
+}
+
+.seg-option[aria-checked="true"] .seg-check {
+  opacity: 1;
+  transform: none;
+}
+
+/* Switch: the legacy accent track, with a knob that grows when on, M3 style:
+   the knob springs across, shows a check when on, swells while pressed and
+   carries a round state layer (a halo) on hover and press. The knob is one
+   20px circle drawn at 16px (scale .8) when off, so every change is a
+   transform. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--field);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 160ms var(--ease);
+}
+
+.switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--text-muted);
+  color: var(--accent);
+  transform: scale(.8);
+  transition: transform var(--d-spring) var(--spring-bouncy), background-color 160ms var(--ease);
+}
+
+.switch-knob::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: var(--text-bright);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .switch:hover:not(:disabled) .switch-knob::before {
+    opacity: .08;
+  }
+}
+
+.switch:focus-visible .switch-knob::before {
+  opacity: .1;
+}
+
+.switch:active:not(:disabled) .switch-knob::before {
+  opacity: .12;
+}
+
+.switch:active:not(:disabled) .switch-knob {
+  transform: scale(.95);
+}
+
+.switch-check {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  opacity: 0;
+  transform: scale(.4) rotate(-30deg);
+  transition: opacity var(--t-fast) var(--ease), transform var(--d-spring) var(--spring-bouncy);
+}
+
+.switch[aria-checked="true"] {
+  background: var(--accent);
+}
+
+.switch[aria-checked="true"] .switch-knob {
+  background: var(--on-accent);
+  transform: translateX(18px);
+}
+
+.switch[aria-checked="true"] .switch-knob::before {
+  background: var(--accent);
+}
+
+.switch[aria-checked="true"]:active:not(:disabled) .switch-knob {
+  transform: translateX(18px) scale(1.1);
+}
+
+.switch[aria-checked="true"] .switch-check {
+  opacity: 1;
+  transform: none;
+}
+
+.switch:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+/* Select: the legacy dropdown, a pill trigger on the field fill and a
+   floating menu whose selected option takes the accent. */
+.select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 36px;
+  min-width: 160px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--field);
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  text-align: left;
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.select.is-sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: var(--fs-sm);
+}
+
+.select.is-open {
+  background: var(--field-hover);
+}
+
+.select:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-chevron {
+  color: var(--text-muted);
+  transition: transform var(--d-spring) var(--spring-bouncy), color var(--t-fast) var(--ease);
+}
+
+.select.is-open .select-chevron {
+  color: var(--text-bright);
+  transform: rotate(180deg);
+}
+
+/* The menu carries .surface-dark, like the legacy dropdown: a translucent
+   dark surface in either appearance, with the dark tokens and accent. */
+.select-menu {
+  position: fixed;
+  z-index: 1100;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: var(--r-md);
+  background: rgba(24, 24, 24, .8);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--elev-2);
+  /* Pops out of its trigger: grows from the edge it hangs off. */
+  transform-origin: 50% 0;
+  animation:
+    ui-pop var(--d-spring) var(--spring-bouncy) both,
+    ui-fade var(--d-fade) var(--ease) both;
+}
+
+.select-menu.is-above {
+  transform-origin: 50% 100%;
+}
+
+.select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  cursor: pointer;
+  user-select: none;
+}
+
+.select-option.is-highlighted {
+  background: var(--hover);
+  color: var(--text-bright);
+}
+
+.select-option.is-selected,
+.select-option.is-selected.is-highlighted {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.select-check {
+  flex: none;
+  color: inherit;
+}
+
+/* Text field: a pill on the field fill; focus draws an inset accent ring. */
+.field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  border-radius: var(--r-pill);
+  background: var(--field);
+  transition: background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.field.is-sm {
+  height: 32px;
+}
+
+.field:hover {
+  background: var(--field-hover);
+}
+
+.field:focus-within {
+  background: var(--field);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.field-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 16px;
+  border: 0;
+  border-radius: inherit;
+  outline: none;
+  background: transparent;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+}
+
+.field.is-sm .field-input {
+  font-size: var(--fs-sm);
+}
+
+/* The field's inset ring is the focus indicator; the input draws none. */
+.field-input:focus-visible {
+  outline: none;
+}
+
+.field-input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.field-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.field-icon {
+  position: absolute;
+  left: 14px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.field.has-icon .field-input {
+  padding-left: 38px;
+}
+
+.field:has(.field-input:disabled) {
+  opacity: .45;
+}
+
+/* Range: the legacy 6px pill track that fills with the accent, and an accent
+   thumb. Drawn behind a transparent native input, so the fill needs no
+   gradient. The 18px thumb is accounted for in the fill. */
+.range {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 20px;
+}
+
+.range-track {
+  position: absolute;
+  inset: 7px 0;
+  border-radius: var(--r-pill);
+  background: var(--field);
+}
+
+.range-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(9px + (100% - 18px) * var(--range-fraction));
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+
+.range-input {
+  position: relative;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.range-input::-webkit-slider-runnable-track {
+  height: 20px;
+  background: transparent;
+}
+
+.range-input::-moz-range-track {
+  height: 20px;
+  background: transparent;
+}
+
+.range-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  transition: transform var(--d-spring) var(--spring-bouncy);
+}
+
+.range-input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  transition: transform var(--d-spring) var(--spring-bouncy);
+}
+
+.range-input:hover:not(:disabled)::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.range-input:hover:not(:disabled)::-moz-range-thumb {
+  transform: scale(1.12);
+}
+
+.range-input:active:not(:disabled)::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+
+.range-input:active:not(:disabled)::-moz-range-thumb {
+  transform: scale(1.2);
+}
+
+.range-input:disabled {
+  opacity: .45;
+}
+
+/* Keycap: the legacy search key, a small pill on --bg-4. */
+.keycap {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  background: var(--bg-4);
+  color: var(--text-muted);
+  font: 400 11px/1 var(--font);
+}
+
+/* Dialog: a radius-22 panel over the legacy scrim. */
+.dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  /* One track no wider than the scrim, so the panel's max-width (100%)
+     holds on a phone instead of the track growing to the panel's width. */
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 20px;
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  animation: ui-fade var(--d-fade) var(--ease) both;
+}
+
+.dialog-scrim.is-closing {
+  pointer-events: none;
+  animation: ui-fade-out var(--d-exit) var(--ease-exit) both;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--bg-1);
+  color: var(--text);
+  box-shadow: var(--elev-2);
+  /* Springs in from 94%, and leaves faster with no overshoot. */
+  animation:
+    ui-dialog-in var(--d-spring) var(--spring-bouncy) both,
+    ui-fade var(--d-fade) var(--ease) both;
+}
+
+.dialog-scrim.is-closing .dialog {
+  animation: ui-dialog-out var(--d-exit) var(--ease-exit) both;
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 48px;
+  padding: 8px 12px 0 20px;
+}
+
+.dialog-title {
+  margin: 0;
+  color: var(--text-bright);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+}
+
+.dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 20px 20px;
+}
+
+@keyframes ui-fade {
+  from { opacity: 0; }
+}
+
+@keyframes ui-fade-out {
+  to { opacity: 0; }
+}
+
+@keyframes ui-pop {
+  from { transform: scale(.92); }
+}
+
+@keyframes ui-dialog-in {
+  from { transform: scale(.94); }
+}
+
+@keyframes ui-dialog-out {
+  to { opacity: 0; transform: scale(.96); }
+}
+
+/* Glass: the dialog frosts the page like the settings panel. The scrim gives
+   up its own blur and fades its colour instead of its opacity: either one
+   walls the panel off, so it would frost the flat scrim and the page would
+   show through sharp. Inner fills become light tints of the glass. */
+html.glass .dialog-scrim {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html.glass .dialog-scrim:not(.is-closing) {
+  animation-name: ui-scrim-in;
+}
+
+/* Leaving too: fading the scrim's opacity would unfrost the panel for the
+   whole exit. The panel's own scale and fade stay. */
+html.glass .dialog-scrim.is-closing {
+  animation-name: ui-scrim-out;
+}
+
+html.glass .dialog {
+  --bg-3: color-mix(in srgb, var(--text-bright) 7%, transparent);
+  --field: color-mix(in srgb, var(--text-bright) 7%, transparent);
+  --field-hover: color-mix(in srgb, var(--text-bright) 13%, transparent);
+  background: color-mix(in srgb, var(--bg-1) 66%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-bright) 10%, transparent), var(--elev-2);
+}
+
+@keyframes ui-scrim-in {
+  from { background-color: transparent; }
+}
+
+@keyframes ui-scrim-out {
+  to { background-color: transparent; }
+}
+
+/* Full-window overlays (the game and movie players). */
+@keyframes ui-overlay-in {
+  from { transform: scale(.94); }
+}
+
+@keyframes ui-overlay-out {
+  to { opacity: 0; transform: scale(.97); }
+}
+
+/* Reduced motion or Animations off: a short fade at most, no movement. */
+html.no-motion .dialog,
+html.no-motion .select-menu {
+  animation: ui-fade var(--d-fade) var(--ease) both;
+}
+
+html.no-motion .seg-thumb,
+html.no-motion .seg-label,
+html.no-motion .seg-check,
+html.no-motion .select-chevron,
+html.no-motion .switch-knob,
+html.no-motion .switch-check {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog,
+  .select-menu {
+    animation: ui-fade var(--d-fade) var(--ease) both;
+  }
+
+  .seg-thumb,
+  .seg-label,
+  .seg-check,
+  .select-chevron,
+  .switch-knob,
+  .switch-check {
+    transition: none;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

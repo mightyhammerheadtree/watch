@@ -1,0 +1,145 @@
+/* The small music player (MiniPlayer): in the island, the browser toolbar and
+   the game player's bar. Each host sets --mini-np-hover to its own hover fill. */
+
+.mini-np {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The cover, ringed by the song's progress in the accent, and the title. */
+.mini-np-open {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 6px 0 2px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-bright);
+  text-align: left;
+  transition: background-color var(--t-island) var(--ease);
+}
+
+.mini-np-art {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 2px;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) calc(var(--np-progress, 0) * 1turn), rgb(255 255 255 / .12) 0);
+  color: var(--text-muted);
+}
+
+:root[data-appearance="light"] .mini-np-art {
+  background: conic-gradient(var(--accent) calc(var(--np-progress, 0) * 1turn), rgb(0 0 0 / .1) 0);
+}
+
+.mini-np-art img {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.mini-np-art > .icon {
+  width: 28px;
+  height: 28px;
+  padding: 7px;
+  border-radius: 50%;
+  background: var(--raise-solid);
+}
+
+/* As wide as the title needs, up to a short cap; long titles ellipsize. */
+.mini-np-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 112px;
+  line-height: 1.2;
+}
+
+.mini-np-title,
+.mini-np-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-np-title {
+  font-size: 12.5px;
+}
+
+.mini-np-artist {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.mini-np-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-bright);
+  transition: background-color var(--t-island) var(--ease), transform var(--d-spring) var(--spring-bouncy);
+}
+
+.mini-np-btn .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.mini-np-open:hover,
+.mini-np-btn:hover {
+  background: var(--mini-np-hover, var(--hover));
+}
+
+.mini-np-btn:active {
+  transform: scale(.92);
+  transition-duration: var(--t-island), 90ms;
+}
+
+.mini-np-open:focus-visible,
+.mini-np-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Mid widths: the cover alone stands for the song. */
+@media (max-width: 899.98px) {
+  .mini-np-open {
+    padding-right: 2px;
+  }
+
+  .mini-np-text {
+    display: none;
+  }
+}
+
+/* Phones: the cover and play/pause. */
+@media (max-width: 559.98px) {
+  .mini-np-next {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-np-btn:active {
+    transform: none;
+  }
+}
+
+html.no-motion .mini-np-btn:active {
+  transform: none;
+}

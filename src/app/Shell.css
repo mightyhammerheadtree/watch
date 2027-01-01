@@ -1,0 +1,88 @@
+/* Shell: background layer, grid wind, content column. The island's styles
+   live in src/island/island.css. */
+
+#backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+#backdrop[hidden] {
+  display: none;
+}
+
+/* The grid setting: a barely visible full-screen grid of 14px cells, over a
+   custom background and under the page and the island. */
+html.has-grid .shell::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+/* The dim tints toward the ground, so it works in light and dark. */
+#backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+  opacity: var(--backdrop-dim, .4);
+}
+
+/* The grid wind's canvas: under the page, over the background. */
+.grid-wind {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Christmas mode's snow: over the page, under the island (60) and every
+   app overlay (game and movie players 800, dialogs 1000); never takes a click. */
+.snow {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.content {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The announcement banner: in flow above the page, at least 34px tall
+   (legacy announcements.css), and nothing at all while there is none. */
+.content-banner {
+  flex: none;
+}
+
+/* Room under every page, so its end never sits beneath the island. */
+.content-page {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: var(--island-space);
+}
+
+.shell.is-bare .content-page {
+  padding-bottom: 0;
+}

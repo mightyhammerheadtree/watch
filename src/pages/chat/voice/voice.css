@@ -1,0 +1,449 @@
+/* Calls: the stage of tiles, controls, the sidebar's voice bar and lists,
+   the DM call strip and the incoming-call card. */
+
+.voice-view {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.voice-stage {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+/* The DM call strip: its height comes from CallPanel (dragged), the stage fills what's left above the controls. */
+.voice-stage.is-compact {
+  min-height: 0;
+  flex: 1;
+}
+
+.voice-focus {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+
+.voice-focus .voice-tile {
+  flex: 1;
+}
+
+.voice-stage.has-focus .voice-grid {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.voice-stage.has-focus .voice-grid .voice-tile {
+  width: 180px;
+  height: 100px;
+  flex: none;
+}
+
+.voice-grid {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.voice-grid.count-1 { grid-template-columns: minmax(0, 1fr); }
+.voice-grid.count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.voice-grid.count-3,
+.voice-grid.count-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.voice-grid.count-5,
+.voice-grid.count-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.voice-grid.count-7,
+.voice-grid.count-8,
+.voice-grid.count-9 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.voice-stage.is-compact .voice-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+}
+
+/* With a focused tile (a screen share) the rest sit in one row under it. */
+.voice-stage.is-compact.has-focus .voice-grid {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+}
+
+/* Only the row of tiles is fixed-size; the focused tile fills the strip above it. */
+.voice-stage.is-compact .voice-grid .voice-tile {
+  width: 200px;
+  height: 120px;
+  flex: none;
+}
+
+.voice-tile {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  overflow: hidden;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--raise-2);
+  cursor: pointer;
+}
+
+.voice-tile.is-speaking {
+  box-shadow: inset 0 0 0 3px var(--chat-online);
+}
+
+.voice-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+.voice-video.is-contain {
+  object-fit: contain;
+}
+
+.voice-video.is-mirrored {
+  transform: scaleX(-1);
+}
+
+.voice-tile-avatar {
+  display: grid;
+  place-items: center;
+}
+
+.voice-tile-label {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  max-width: calc(100% - 16px);
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, .6);
+  color: #fff;
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-live {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--chat-dnd);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+.voice-poor {
+  color: var(--chat-idle);
+}
+
+.voice-controls {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 0 20px;
+}
+
+.voice-controls.is-compact {
+  padding: 4px 0 12px;
+}
+
+.voice-controls .icon-btn {
+  background: var(--field);
+}
+
+.voice-controls .icon-btn.is-danger {
+  background: var(--chat-dnd);
+  color: #fff;
+}
+
+.voice-controls .icon-btn.is-on {
+  background: var(--text-bright);
+  color: var(--bg);
+}
+
+.voice-controls .icon-btn.is-off {
+  color: var(--chat-dnd);
+}
+
+.voice-join {
+  display: flex;
+  margin: auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.voice-join-title {
+  margin: 0;
+  color: var(--text-bright);
+  font-size: var(--fs-xl);
+}
+
+.voice-join-text {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.voice-join-avatars {
+  display: flex;
+  gap: 4px;
+}
+
+.voice-error {
+  display: flex;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 6px 4px 12px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--chat-dnd) 16%, transparent);
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+
+.voice-error button {
+  display: grid;
+  padding: 2px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.voice-settings {
+  display: flex;
+  width: 300px;
+  padding: 12px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.voice-settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.voice-settings-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* ---- sidebar ---- */
+
+.voice-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 40%, var(--chat-side, var(--bg-1)));
+}
+
+.voice-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.voice-panel-state {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  color: var(--chat-online);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.voice-panel-state.is-connecting,
+.voice-panel-state.is-poor {
+  color: var(--chat-idle);
+}
+
+.voice-panel-where {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.voice-panel-where:hover {
+  color: var(--text-bright);
+  text-decoration: underline;
+}
+
+.voice-users {
+  margin: 0 0 4px 28px;
+  padding: 0;
+  list-style: none;
+  --chat-cutout: var(--chat-side, var(--bg-1));
+}
+
+.voice-user {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.voice-user:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.voice-user-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-user .is-server {
+  color: var(--chat-dnd);
+}
+
+/* ---- DM call strip and ringing ---- */
+
+.call-panel {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  /* Whatever was dragged, the channel keeps room for the composer and a few messages (CALL_ROOM_BELOW). */
+  max-height: calc(100% - 240px);
+  flex: none;
+  flex-direction: column;
+  border-bottom: 1px solid var(--chat-border);
+  background: var(--bg);
+}
+
+/* The drag bar along the bottom edge; a pill shows on hover or focus. */
+.call-panel-resize {
+  position: absolute;
+  right: 0;
+  bottom: -5px;
+  left: 0;
+  z-index: 2;
+  height: 10px;
+  outline: none;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.call-panel-resize::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 48px;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--text-muted);
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity var(--d-fade);
+}
+
+.call-panel-resize:hover::after,
+.call-panel-resize:focus-visible::after {
+  opacity: 1;
+}
+
+.call-panel-join {
+  display: flex;
+  justify-content: center;
+  padding: 0 0 12px;
+}
+
+.incoming-call {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 950;
+  display: flex;
+  width: 240px;
+  padding: 20px;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--r-lg);
+  background: var(--raise-solid);
+  box-shadow: var(--elev-2);
+  animation: settings-pop-in var(--d-spring) var(--spring-bouncy) both;
+}
+
+.incoming-call-name {
+  margin: 6px 0 0;
+  color: var(--text-bright);
+  font-weight: 700;
+}
+
+.incoming-call-text {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.incoming-call-actions {
+  display: flex;
+  gap: 24px;
+  margin-top: 10px;
+}
+
+.incoming-call-actions .icon-btn {
+  width: 48px;
+  height: 48px;
+}
+
+/* .icon-btn too: chat.css's `.chat .is-danger` / `.chat .is-accept` tint text and load later at the same weight. */
+.incoming-call-actions .icon-btn.is-danger {
+  background: var(--chat-dnd);
+  color: #fff;
+}
+
+.incoming-call-actions .icon-btn.is-accept {
+  background: var(--chat-online);
+  color: #fff;
+}

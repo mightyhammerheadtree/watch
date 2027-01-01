@@ -1,0 +1,136 @@
+/* The What's new dialog, as the legacy window (assets/css/announcements.css):
+   entry cards on the --bg-3 fill, a rotating chevron, bodies that open through
+   grid rows. The panel itself is the shared Dialog. */
+
+.whatsnew-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: min(480px, calc(100vh - 128px));
+  overflow-y: auto;
+}
+
+.whatsnew-entry {
+  flex: none;
+  border-radius: 14px;
+  background: var(--bg-3);
+}
+
+.whatsnew-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.whatsnew-titles,
+.whatsnew-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.whatsnew-entry-title {
+  color: var(--text-bright);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.whatsnew-badge {
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: .7rem;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+
+.whatsnew-date {
+  color: var(--text-3);
+  font-size: .8rem;
+  text-transform: lowercase;
+}
+
+.whatsnew-chevron {
+  color: var(--text-2);
+  transition: transform var(--d-spring-soft) var(--spring-soft);
+}
+
+.whatsnew-entry.is-open .whatsnew-chevron {
+  transform: rotate(180deg);
+}
+
+.whatsnew-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--t-panel) var(--ease);
+}
+
+.whatsnew-entry.is-open .whatsnew-body {
+  grid-template-rows: 1fr;
+}
+
+.whatsnew-body-inner {
+  min-height: 0;
+  padding: 0 16px;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 200ms ease, padding var(--t-panel) var(--ease);
+}
+
+.whatsnew-entry.is-open .whatsnew-body-inner {
+  padding-bottom: 16px;
+  opacity: 1;
+}
+
+.whatsnew-summary {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.whatsnew-items {
+  margin: 8px 0 0;
+  padding-left: 1.1em;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.whatsnew-items li + li {
+  margin-top: 4px;
+}
+
+.whatsnew-link {
+  display: inline-block;
+  margin-top: 12px;
+  color: var(--accent-ink);
+}
+
+.whatsnew-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--text-3);
+}
+
+/* Reduced motion or Animations off: the state still changes, with no travel. */
+html.no-motion .whatsnew-chevron,
+html.no-motion .whatsnew-body,
+html.no-motion .whatsnew-body-inner {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whatsnew-chevron,
+  .whatsnew-body,
+  .whatsnew-body-inner {
+    transition: none;
+  }
+}

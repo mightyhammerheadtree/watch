@@ -1,0 +1,487 @@
+/* The now playing view: over the whole window, always dark (.surface-dark),
+   the cover and controls on the left and lyrics or the queue on the right.
+   One column on narrow screens, with the panel under the controls. */
+
+.np {
+  position: fixed;
+  inset: 0;
+  /* Above the game and movie players (800), so it opens from the game's bar. */
+  z-index: 850;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Over the cover's colours, fills are white tints rather than near-black
+   slabs (queue rows, the seek and volume tracks, the tabs, empty art).
+   Doubled to out-rank the .surface-dark tokens on the same element. */
+.np.surface-dark {
+  --card: rgb(255 255 255 / .08);
+  --card-hover: rgb(255 255 255 / .14);
+  --field: rgb(255 255 255 / .14);
+  --field-hover: rgb(255 255 255 / .2);
+  --bg-4: rgb(255 255 255 / .1);
+}
+
+.np {
+  animation:
+    ui-overlay-in var(--d-spring-soft) var(--spring-soft) both,
+    ui-fade var(--d-fade) var(--ease) both;
+}
+
+.np.is-closing {
+  pointer-events: none;
+  animation: ui-overlay-out var(--d-exit) var(--ease-exit) both;
+}
+
+.np:focus {
+  outline: none;
+}
+
+/* ---- backdrop: the cover, blurred, turning slowly behind everything ---- */
+
+.np-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Darkens the colour enough for white text and lyrics on any cover. */
+.np-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / .42);
+}
+
+/* A new song's colours fade in over the old ones. */
+.np-backdrop-layers {
+  position: absolute;
+  inset: 0;
+  animation: np-backdrop-in 900ms var(--ease) both;
+}
+
+/* No canvas blur (a cover the canvas may not read): the filter does it. */
+.np-backdrop-layers.is-raw {
+  filter: blur(70px) saturate(1.5);
+}
+
+.np-blob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 130vmax;
+  height: 130vmax;
+  margin: -65vmax 0 0 -65vmax;
+  border-radius: 50%;
+  background-position: center;
+  background-size: cover;
+  /* Feathered, so no layer shows an edge as it turns. */
+  -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent);
+  mask-image: radial-gradient(closest-side, #000 55%, transparent);
+  will-change: transform;
+  animation: np-turn 80s linear infinite;
+}
+
+.np-blob.is-b {
+  top: 15%;
+  left: 10%;
+  width: 90vmax;
+  height: 90vmax;
+  margin: -45vmax 0 0 -45vmax;
+  opacity: .8;
+  animation: np-turn-drift 56s linear infinite reverse;
+}
+
+.np-blob.is-c {
+  top: 85%;
+  left: 90%;
+  width: 80vmax;
+  height: 80vmax;
+  margin: -40vmax 0 0 -40vmax;
+  opacity: .7;
+  animation: np-turn-drift 44s linear infinite;
+}
+
+@keyframes np-turn {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes np-turn-drift {
+  0% { transform: rotate(0deg) translate(0, 0); }
+  50% { transform: rotate(180deg) translate(12vmax, -8vmax); }
+  100% { transform: rotate(360deg) translate(0, 0); }
+}
+
+@keyframes np-backdrop-in {
+  from { opacity: 0; }
+}
+
+.np-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 0;
+}
+
+.np-body {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(280px, 420px) minmax(0, 1fr);
+  gap: 48px;
+  width: min(100%, 1200px);
+  min-height: 0;
+  margin: 0 auto;
+  padding: 12px 40px 32px;
+}
+
+/* ---- cover and controls ---- */
+
+.np-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.np-cover {
+  width: min(100%, 52vh);
+  align-self: center;
+  border-radius: var(--r-lg);
+  box-shadow: 0 24px 60px -18px rgb(0 0 0 / .9);
+}
+
+.np-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.np-meta-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.np-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-bright);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -.02em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-artists {
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+
+.np-heart {
+  width: 36px;
+  height: 36px;
+}
+
+.np-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.np-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.np-controls .icon-btn {
+  color: var(--text-2);
+}
+
+/* Shuffle and repeat on: the accent ink. */
+.np-controls .icon-btn.is-on {
+  color: var(--accent-ink);
+}
+
+.np-play {
+  --squish: .92;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.np-play.is-buffering {
+  opacity: .7;
+}
+
+.np-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+.np-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 260px);
+  align-self: center;
+  color: var(--text-muted);
+}
+
+/* ---- lyrics and queue ---- */
+
+.np-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.np-lyrics {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.np-lyrics-host {
+  height: 100%;
+}
+
+.np-lyrics am-lyrics {
+  display: block;
+  height: 100%;
+  font-family: var(--font);
+  --lyplus-font-size-base: 30px;
+  --am-lyrics-highlight-color: #fff;
+  --am-lyrics-compact-font-size: 24px;
+  --am-lyrics-wide-font-size: 38px;
+}
+
+.np-note {
+  margin: 40px 0;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  text-align: center;
+}
+
+.np-plain {
+  height: 100%;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--text-2);
+  font-size: 1.25rem;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.np-queue {
+  height: 100%;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.np-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18px;
+}
+
+.np-queue-title {
+  margin: 0 0 8px;
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.np-queue-head .np-queue-title {
+  margin: 0;
+}
+
+.np-clear {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.np-queue-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* While a row is dragged the others glide aside; the dragged one follows the
+   pointer, raised above them. */
+.np-queue.is-dragging .np-queue-list > li {
+  position: relative;
+  transition: transform 160ms var(--ease);
+}
+
+.np-queue-list > li.is-dragged {
+  z-index: 1;
+  transition: none !important;
+}
+
+.np-queue-list > li.is-dragged .np-queue-row {
+  /* Solid, tinted with the cover's accent, so the rows it passes stay hidden. */
+  background: color-mix(in srgb, var(--accent) 22%, #161616);
+  box-shadow: 0 10px 28px -8px rgb(0 0 0 / .6);
+  cursor: grabbing;
+}
+
+.np-queue.is-dragging {
+  user-select: none;
+}
+
+.np-grip {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: grab;
+  /* The pointer drives the drag, not a scroll. */
+  touch-action: none;
+}
+
+.np-grip:hover,
+.np-grip:focus-visible {
+  color: var(--text-bright);
+}
+
+.np-grip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.np-queue-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto 32px 28px;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.np-queue-row.is-current {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  background: var(--card);
+  cursor: default;
+}
+
+.np-queue-row:not(.is-current):hover {
+  background: var(--card);
+}
+
+.np-queue-row .music-art {
+  border-radius: 8px;
+}
+
+.np-queue-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.np-queue-name,
+.np-queue-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-queue-name {
+  color: var(--text-bright);
+  font-size: var(--fs-md);
+}
+
+.np-queue-artist,
+.np-queue-time {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* ---- narrow: one column ---- */
+
+@media (max-width: 859.98px) {
+  .np {
+    overflow-y: auto;
+  }
+
+  .np-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    padding: 8px 20px 32px;
+  }
+
+  .np-cover {
+    width: min(100%, 320px);
+  }
+
+  .np-side {
+    min-height: 60vh;
+  }
+}
+
+/* Animations off: the backdrop holds still. */
+html.no-motion .np,
+html.no-motion .np.is-closing {
+  animation: ui-fade var(--d-fade) var(--ease) both;
+}
+
+html.no-motion .np-blob,
+html.no-motion .np-backdrop-layers {
+  animation: none;
+}
+
+html.no-motion .np-queue.is-dragging .np-queue-list > li {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np,
+  .np.is-closing {
+    animation: ui-fade var(--d-fade) var(--ease) both;
+  }
+
+  .np-blob,
+  .np-backdrop-layers {
+    animation: none;
+  }
+}

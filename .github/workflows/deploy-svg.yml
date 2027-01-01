@@ -1,0 +1,94 @@
+name: Deploy SVG
+
+# Builds the loader mirror (backends.json profile) and force-pushes it to the
+# mirror repo jsDelivr reads, signed with the release key. Same thing as
+# `bun run deploy:svg -- <profile>` on a laptop.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "scripts/**"
+      - "webblox/**"
+      - "scramjet/**"
+      - "controller/**"
+      - "index.html"
+      - "sw.js"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - "package.json"
+      - "bun.lock"
+      - "backends.json"
+      - ".github/workflows/deploy-svg.yml"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: backends.json profile to publish (blank = the file's default)
+        required: false
+        type: string
+
+# Never cancel a deploy halfway: the mirror is force-pushed.
+concurrency:
+  group: deploy-svg
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build and publish the mirror
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: bun install --frozen-lockfile
+
+      - name: Check the secrets are there
+        env:
+          RELEASE_KEY_JSON: ${{ secrets.RELEASE_KEY_JSON }}
+          SVG_DEPLOY_KEY: ${{ secrets.SVG_DEPLOY_KEY }}
+        run: |
+          missing=0
+          for v in RELEASE_KEY_JSON SVG_DEPLOY_KEY; do
+            if [ -z "${!v}" ]; then echo "::error::secret $v is not set"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Deploy
+        env:
+          RELEASE_KEY_JSON: ${{ secrets.RELEASE_KEY_JSON }}
+          SVG_DEPLOY_KEY: ${{ secrets.SVG_DEPLOY_KEY }}
+          PROFILE: ${{ inputs.profile }}
+          GIT_AUTHOR_NAME: breeze-ci
+          GIT_AUTHOR_EMAIL: breeze-ci@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/release-key.json"
+          umask 077
+          printf '%s' "$RELEASE_KEY_JSON" > "$key"
+          printf '%s\n' "$SVG_DEPLOY_KEY" > "$RUNNER_TEMP/svg-key"
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known_hosts"
+
+          # deploy-svg.sh clones and pushes over https; send those over ssh with the mirror's deploy key.
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/svg-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
+          git config --global url."git@github.com:".insteadOf "https://github.com/"
+
+          export RELEASE_KEY="$key"
+          bash scripts/deploy-svg.sh ${PROFILE:+"$PROFILE"} 2>&1 | tee deploy.log
+
+          rm -f "$key" "$RUNNER_TEMP/svg-key"
+          url="$(grep -oE 'https://cdn\.jsdelivr\.net/[^ ]+' deploy.log | tail -1 || true)"
+          [ -z "$url" ] || echo "- $url" >> "$GITHUB_STEP_SUMMARY"

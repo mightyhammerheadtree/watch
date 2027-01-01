@@ -1,0 +1,30 @@
+/* A lazy page that failed to load: a short notice centred in the page. */
+
+.lazy-failed {
+  display: flex;
+  height: 100%;
+  padding: 32px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.lazy-failed h2 {
+  margin: 0;
+  color: var(--text-bright);
+  font-size: var(--fs-xl);
+}
+
+.lazy-failed p {
+  max-width: 420px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.lazy-failed-actions {
+  display: flex;
+  gap: 8px;
+}

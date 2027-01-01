@@ -1,0 +1,50 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+data/
+.dev-data/
+.tmp-data/
+dist
+dist-ssr
+# Roblox WebClientApp engine (~220 MB, proprietary): bun run fetch:webblox
+vendor/webblox/
+*.local
+.env
+.env.*
+!.env.example
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# superpowers SDD scratch workspace
+.superpowers/
+
+svg/
+cdn-stage/
+# The loader mirror's private release key (bun scripts/loader-key.ts). Never
+# commit it; back it up: without it no published copy can be updated again.
+.release-key*.json
+# loader-sim.ts's published builds and copy (README, "Rehearsing it")
+.loader-sim/
+
+# impeccable decision mocks and scratch
+.impeccable/mocks/
+.impeccable/decision-payload.json
+
+# Discord icon reference extracts (dev-only)
+discord-icons/

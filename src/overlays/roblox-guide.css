@@ -1,0 +1,57 @@
+/* The Roblox sign-in steps. The panel itself is the shared Dialog. */
+
+.roblox-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.45;
+}
+
+.roblox-guide-steps strong {
+  font-weight: 600;
+}
+
+.roblox-guide-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.roblox-guide-cookie {
+  margin-top: 14px;
+  line-height: 1.45;
+}
+
+.roblox-guide-cookie summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.roblox-guide-cookie form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.roblox-guide-cookie p {
+  margin: 0;
+}
+
+.roblox-guide-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--bg-3);
+  color: inherit;
+  font: inherit;
+}
+
+.roblox-guide-error {
+  color: var(--danger);
+}

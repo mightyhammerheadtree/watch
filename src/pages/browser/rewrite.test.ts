@@ -126,6 +126,39 @@ describe("rewriteHtml (SW-free engine)", () => {
     expect(inner).toContain("RewriteXHR");
   });
 
+  it("strips ad subresources before fetching and injects the blocklist into the runtime", async () => {
+    const html = `<!DOCTYPE html><html><head>
+      <script src="https://www.googletagmanager.com/gtm.js"></script>
+      <link rel="stylesheet" href="https://ads.example.net/x.css">
+      </head><body>
+      <script src="/app.js"></script>
+      <iframe src="https://pagead2.googlesyndication.com/ads.html"></iframe>
+      <img src="https://ads.example.net/banner.png">
+      <img src="/hero.png">
+      <a href="https://www.doubleclick.net/click">buy things</a>
+      </body></html>`;
+    const fetched: string[] = [];
+    const trackingFetch: FetchImpl = (url) => {
+      fetched.push(url);
+      return fakeFetch(url);
+    };
+    const out = await rewriteHtml(html, "https://example.com/", trackingFetch, 0, []);
+
+    // Ad elements are gone (or neutralised) and were never fetched. (Bare
+    // hostnames legitimately appear in the injected blocklist JSON, so
+    // assert on the full element URLs instead.)
+    expect(out).not.toContain("https://www.googletagmanager.com/gtm.js");
+    expect(out).not.toContain("https://pagead2.googlesyndication.com/ads.html");
+    expect(out).not.toContain("ads.example.net/banner.png");
+    expect(fetched.some((u) => u.includes("doubleclick") || u.includes("googlesyndication") || u.includes("googletagmanager") || u.includes("ads.example"))).toBe(false);
+    expect(out).toContain("data:image/gif;base64");
+    // Legitimate content still rewrites normally.
+    expect(out).toContain("RewriteXHR");
+    // The blocklist reaches the in-frame runtime.
+    expect(out).toContain("doubleclick.net");
+    expect(out).toContain("isAdHostName");
+  });
+
   it("the injected runtime parses as valid JS", async () => {
     const out = await rewriteHtml(pages["https://example.com/"]!, "https://example.com/", fakeFetch as FetchImpl, 0, []);
     const doc = new DOMParser().parseFromString(out, "text/html");

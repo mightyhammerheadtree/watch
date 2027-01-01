@@ -63,6 +63,7 @@ is built once per page load, same as upstream's Wisp server setting.
 | Roblox `/blox/` engine host page | Plugin off statically; play on roblox.com in a tab instead |
 | Local games from `vendor/games` (not in this repo) | Webports (wasm.rip) through the proxy; local entries have no files to serve |
 | Scramjet needs its service worker (blocked/none → dead browser) | SW-free rewriting engine (`src/pages/browser/rewrite.ts`, nano-inspired): pages served as blob documents with fetch/XHR/WebSocket bridged to the parent — automatic fallback whenever the worker can't register or boot |
+| Ads in proxied pages handled by uBlock alone | Blocked by default on every surface: shared blocklist (`src/lib/adblock.ts`) enforced in the Scramjet fetch layer, the rewriting engine (rewrite-time stripping + parent bridge + in-frame scrubber), and popup handling. Settings > Proxy > Block ads. (The legacy 1.1.0 engine has no blocking hooks.) |
 | Stream scraping in a locked-down Docker service (`x8rr/movies`) | The fetch-only extractors ported in-browser (`src/lib/movies-providers/`); VM-sandbox extractors (CineSrc, VidFast, Hexa, VidLink, XPass) are skipped |
 | `TMDB_API_KEY`, `LIVEKIT_*`, … server env | Settings fields only; nothing secret lives in the build |
 

@@ -6,6 +6,7 @@ import { handlePanicKey } from "../../app/useDocumentBehaviours";
 import { asset } from "../../lib/asset";
 import { fillHistoryUrl, resolveWispServer, wispForTransport } from "../../lib/browser-url";
 import { ensureBundled } from "../../lib/extensions";
+import { isAdUrl } from "../../lib/adblock";
 import { config } from "../../lib/globals";
 import { configuredWisp } from "../../lib/loader";
 import type { Transport } from "../../lib/settings";
@@ -375,8 +376,21 @@ function createEscapeCatcher() {
       this.tap(
         frame.hooks.fetch.intercept,
         (context: EscapeContext, result: { response?: unknown }) => {
-          // roblox.com/games/start is the blox plugin's: it opens the game instead.
           if (context.parsed.destination !== "document" || parseGamesStart(context.parsed.url.href)) return;
+          // A popup ad (ad network document): serve the self-closing page in
+          // the stray window instead of opening it as a breeze tab.
+          if (settingsStore.get().blockAds && isAdUrl(context.parsed.url.href)) {
+            result.response = {
+              body: ESCAPED_PAGE,
+              headers: context.request.initialHeaders.constructor.fromRawHeaders([
+                ["content-type", "text/html; charset=utf-8"],
+                ["cache-control", "no-store"],
+              ]),
+              status: 200,
+              statusText: "OK",
+            };
+            return;
+          }
           openInBrowser(context.parsed.url.href);
           result.response = {
             body: ESCAPED_PAGE,
@@ -395,6 +409,50 @@ function createEscapeCatcher() {
   return new EscapeCatcher();
 }
 
+// Blocks ad/tracker requests inside proxied pages at the fetch layer, so
+// ad banners, tag managers and beacon calls never reach the page — on top of
+// Sapphire's uBlock, which arrives late (or not at all) on a first tab.
+// Documents get a blank page (popup ads open to nothing); everything else
+// gets an empty 204. Installed per frame when Settings > Proxy > Block ads
+// is on, read at frame creation like catchPopups.
+function createAdBlocker() {
+  class AdBlocker extends plugins.ManagedPlugin {
+    constructor() {
+      super("breeze-ad-blocker", []);
+    }
+
+    install(frame: any) {
+      super.install(frame);
+      this.tap(
+        frame.hooks.fetch.intercept,
+        (context: EscapeContext, result: { response?: unknown }) => {
+          if (!isAdUrl(context.parsed.url.href)) return;
+          const fromRawHeaders = context.request.initialHeaders.constructor.fromRawHeaders;
+          if (context.parsed.destination === "document") {
+            result.response = {
+              body: '<!doctype html><meta charset="utf-8"><title></title>',
+              headers: fromRawHeaders([
+                ["content-type", "text/html; charset=utf-8"],
+                ["cache-control", "no-store"],
+              ]),
+              status: 200,
+              statusText: "OK",
+            };
+          } else {
+            result.response = {
+              body: "",
+              headers: fromRawHeaders([]),
+              status: 204,
+              statusText: "No Content",
+            };
+          }
+        },
+      );
+    }
+  }
+  return new AdBlocker();
+}
+
 function createFrame(iframe: HTMLIFrameElement, tabId: string): Frame {
   // UrlWatcher catches pushState/replaceState and hash changes, which a
   // load listener alone would miss on any single-page app.
@@ -408,12 +466,14 @@ function createFrame(iframe: HTMLIFrameElement, tabId: string): Frame {
   // and the stray one closes. Scramjet-utils' CatchEscapedLinksPlugin answers
   // with a redirect to about:blank, which Chrome refuses (ERR_UNSAFE_REDIRECT).
   const catchPopups = settingsStore.get().catchPopups;
+  const blockAds = settingsStore.get().blockAds;
 
   const frame: Frame = controller.createFrame(iframe, {
     plugins: [
       createHistoryUrlFix(),
       createKeyRelay(),
       watcher,
+      ...(blockAds ? [createAdBlocker()] : []),
       ...(catchPopups ? [createEscapeCatcher()] : []),
       // Play on roblox.com opens the game in /blox/ instead of the desktop app.
       // The static build has no /blox/ host page or engine to open (those need
@@ -434,7 +494,12 @@ function createFrame(iframe: HTMLIFrameElement, tabId: string): Frame {
 // The key relay is new here (legacy proxyFrame had none), so the panic key
 // also works from inside a proxied game.
 function proxyFrame(iframe: HTMLIFrameElement, url: string): Frame {
-  const frame: Frame = controller.createFrame(iframe, { plugins: [createHistoryUrlFix(), createKeyRelay()] });
+  const pluginsForFrame = [
+    createHistoryUrlFix(),
+    createKeyRelay(),
+    ...(settingsStore.get().blockAds ? [createAdBlocker()] : []),
+  ];
+  const frame: Frame = controller.createFrame(iframe, { plugins: pluginsForFrame });
   frame.go(url);
   return frame;
 }
